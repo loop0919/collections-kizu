@@ -129,6 +129,20 @@ test "sort handles sorted, reversed and equal inputs" {
     }
 }
 
+test "sort survives input that defeats the median pivot" {
+    region r(mem::page_backing()) {
+        let killer = [100]i64{ 24, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 0, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 23, 21, 19, 17, 15, 13, 11, 9, 7, 5, 3, 1 };
+        var a = array::new<i64>(var r);
+        for 0..100 |i| {
+            a.push(var r, killer[i]);
+        }
+        sorting::sort<i64>(var a);
+        for 0..100 |i| {
+            testing::expect_equal<i64>(i, a.get_or_panic(i));
+        }
+    }
+}
+
 test "bounds" {
     region r(mem::page_backing()) {
         var a = array::new<i64>(var r);
@@ -155,6 +169,38 @@ test "bounds" {
         s.push(var r, move str_c);
         let key = string::from_bytes(var r, "b");
         testing::expect_equal<i64>(1, sorting::lower_bound<string::String>(s, key));
+    }
+}
+
+test "bounds at i64 extremes, negatives and empty arrays" {
+    region r(mem::page_backing()) {
+        let lo = -9223372036854775807 - 1;
+        let hi = 9223372036854775807;
+        var a = array::new<i64>(var r);
+        a.push(var r, lo);
+        a.push(var r, -5);
+        a.push(var r, -5);
+        a.push(var r, 0);
+        a.push(var r, hi);
+        testing::expect_equal<i64>(0, sorting::lower_bound<i64>(a, lo));
+        testing::expect_equal<i64>(1, sorting::upper_bound<i64>(a, lo));
+        testing::expect_equal<i64>(4, sorting::lower_bound<i64>(a, hi));
+        testing::expect_equal<i64>(5, sorting::upper_bound<i64>(a, hi));
+        testing::expect_equal<i64>(1, sorting::lower_bound<i64>(a, -5));
+        testing::expect_equal<i64>(3, sorting::upper_bound<i64>(a, -5));
+        testing::expect_equal<i64>(1, sorting::lower_bound<i64>(a, -6));
+        testing::expect_equal<i64>(1, sorting::upper_bound<i64>(a, -6));
+        var b = array::new<i64>(var r);
+        b.push(var r, -3);
+        b.push(var r, 4);
+        testing::expect_equal<i64>(0, sorting::upper_bound<i64>(b, lo));
+        testing::expect_equal<i64>(0, sorting::lower_bound<i64>(b, lo));
+        testing::expect_equal<i64>(2, sorting::upper_bound<i64>(b, hi));
+        var e = array::new<i64>(var r);
+        testing::expect_equal<i64>(0, sorting::lower_bound<i64>(e, 7));
+        testing::expect_equal<i64>(0, sorting::upper_bound<i64>(e, 7));
+        testing::expect_equal<i64>(0, sorting::lower_bound<i64>(e, lo));
+        testing::expect_equal<i64>(0, sorting::upper_bound<i64>(e, hi));
     }
 }
 
