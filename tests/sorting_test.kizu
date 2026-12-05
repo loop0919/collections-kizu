@@ -1,0 +1,201 @@
+import collections::sorting;
+import std::array;
+import std::mem;
+import std::rand;
+import std::string;
+import std::testing;
+
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+fn by_y(a: Point, b: Point) -> bool {
+    return a.y < b.y;
+}
+
+fn desc_i64(a: i64, b: i64) -> bool {
+    return a > b;
+}
+
+fn expect_ints(values: array::Array<i64>, want: [8]i64, n: i64) -> void {
+    testing::expect_equal<i64>(n, values.len());
+    for 0..n |i| {
+        testing::expect_equal<i64>(want[i], values.get_or_panic(i));
+    }
+}
+
+fn expect_ascending(values: array::Array<i64>) -> void {
+    for 1..values.len() |i| {
+        testing::expect(values.get_or_panic(i - 1) <= values.get_or_panic(i));
+    }
+}
+
+test "sort orders integers including extremes" {
+    region r(mem::page_backing()) {
+        var a = array::new<i64>(var r);
+        a.push(var r, 3);
+        a.push(var r, -1);
+        a.push(var r, 9223372036854775807);
+        a.push(var r, 0);
+        a.push(var r, -9223372036854775807 - 1);
+        a.push(var r, 3);
+        sorting::sort<i64>(var a);
+        expect_ints(a, [8]i64{ -9223372036854775807 - 1, -1, 0, 3, 3, 9223372036854775807, 0, 0 }, 6);
+    }
+}
+
+test "sort_desc and sort_by" {
+    region r(mem::page_backing()) {
+        var a = array::new<i64>(var r);
+        for 0..40 |i| {
+            a.push(var r, (i * 7) % 13);
+        }
+        sorting::sort_desc<i64>(var a);
+        for 1..a.len() |i| {
+            testing::expect(a.get_or_panic(i - 1) >= a.get_or_panic(i));
+        }
+        sorting::sort_by<i64>(var a, desc_i64);
+        for 1..a.len() |i| {
+            testing::expect(a.get_or_panic(i - 1) >= a.get_or_panic(i));
+        }
+        var p = array::new<Point>(var r);
+        for 0..40 |i| {
+            p.push(var r, Point { x: i, y: (i * 11) % 17 });
+        }
+        sorting::sort_by<Point>(var p, by_y);
+        for 1..p.len() |i| {
+            testing::expect(p.get_or_panic(i - 1).y <= p.get_or_panic(i).y);
+        }
+    }
+}
+
+test "sort orders strings and structs" {
+    region r(mem::page_backing()) {
+        var s = array::new<string::String>(var r);
+        let str_pear = string::from_bytes(var r, "pear");
+        s.push(var r, move str_pear);
+        let str_apple = string::from_bytes(var r, "apple");
+        s.push(var r, move str_apple);
+        let str_fig = string::from_bytes(var r, "fig");
+        s.push(var r, move str_fig);
+        sorting::sort<string::String>(var s);
+        for 0..3 |i| {
+            if s.at(i) |v| {
+                let b = v.as_bytes();
+                let want = if i == 0 { "apple" } else if i == 1 { "fig" } else { "pear" };
+                testing::expect_equal<i64>(0, mem::compare(b, want));
+            } else {
+                testing::fail("missing");
+            }
+        }
+        var p = array::new<Point>(var r);
+        p.push(var r, Point { x: 2, y: 1 });
+        p.push(var r, Point { x: 1, y: 9 });
+        p.push(var r, Point { x: 2, y: 0 });
+        p.push(var r, Point { x: 1, y: 3 });
+        sorting::sort<Point>(var p);
+        let want_x = [4]i64{ 1, 1, 2, 2 };
+        let want_y = [4]i64{ 3, 9, 0, 1 };
+        for 0..4 |i| {
+            testing::expect_equal<i64>(want_x[i], p.get_or_panic(i).x);
+            testing::expect_equal<i64>(want_y[i], p.get_or_panic(i).y);
+        }
+    }
+}
+
+test "sort handles sorted, reversed and equal inputs" {
+    region r(mem::page_backing()) {
+        var up = array::new<i64>(var r);
+        var down = array::new<i64>(var r);
+        var same = array::new<i64>(var r);
+        var saw = array::new<i64>(var r);
+        for 0..200000 |i| {
+            up.push(var r, i);
+            down.push(var r, 200000 - i);
+            same.push(var r, 5);
+            saw.push(var r, i % 1000);
+        }
+        sorting::sort<i64>(var up);
+        sorting::sort<i64>(var down);
+        sorting::sort<i64>(var same);
+        sorting::sort<i64>(var saw);
+        expect_ascending(up);
+        expect_ascending(down);
+        expect_ascending(same);
+        expect_ascending(saw);
+        testing::expect_equal<i64>(1, down.get_or_panic(0));
+        testing::expect_equal<i64>(999, saw.get_or_panic(199999));
+    }
+}
+
+test "bounds" {
+    region r(mem::page_backing()) {
+        var a = array::new<i64>(var r);
+        a.push(var r, 1);
+        a.push(var r, 2);
+        a.push(var r, 2);
+        a.push(var r, 4);
+        testing::expect_equal<i64>(1, sorting::lower_bound<i64>(a, 2));
+        testing::expect_equal<i64>(3, sorting::upper_bound<i64>(a, 2));
+        testing::expect_equal<i64>(4, sorting::lower_bound<i64>(a, 5));
+        testing::expect_equal<i64>(0, sorting::lower_bound<i64>(a, 0));
+        testing::expect_equal<i64>(4, sorting::upper_bound<i64>(a, 4));
+        var d = array::new<i64>(var r);
+        d.push(var r, 4);
+        d.push(var r, 2);
+        d.push(var r, 2);
+        d.push(var r, 1);
+        testing::expect_equal<i64>(1, sorting::lower_bound_by<i64>(d, 2, desc_i64));
+        testing::expect_equal<i64>(3, sorting::upper_bound_by<i64>(d, 2, desc_i64));
+        var s = array::new<string::String>(var r);
+        let str_a = string::from_bytes(var r, "a");
+        s.push(var r, move str_a);
+        let str_c = string::from_bytes(var r, "c");
+        s.push(var r, move str_c);
+        let key = string::from_bytes(var r, "b");
+        testing::expect_equal<i64>(1, sorting::lower_bound<string::String>(s, key));
+    }
+}
+
+test "unique" {
+    region r(mem::page_backing()) {
+        var a = array::new<i64>(var r);
+        for 0..6 |i| {
+            a.push(var r, if i < 2 { 1 } else if i == 2 { 2 } else { 3 });
+        }
+        sorting::unique<i64>(var a);
+        expect_ints(a, [8]i64{ 1, 2, 3, 0, 0, 0, 0, 0 }, 3);
+        var e = array::new<i64>(var r);
+        sorting::unique<i64>(var e);
+        testing::expect_equal<i64>(0, e.len());
+    }
+}
+
+test "sort matches insertion sort on random arrays" {
+    region r(mem::page_backing()) {
+        var rng = rand::new(11);
+        for 0..50 |_| {
+            let n = rng.below(301);
+            var a = array::new<i64>(var r);
+            var b = array::new<i64>(var r);
+            for 0..n |_| {
+                let x = rng.below(2000) - 1000;
+                a.push(var r, x);
+                b.push(var r, x);
+            }
+            sorting::sort<i64>(var a);
+            for 1..n |i| {
+                var j = i;
+                while j > 0 and b.get_or_panic(j - 1) > b.get_or_panic(j) {
+                    b.swap(j - 1, j) catch testing::fail("swap");
+                    j = j - 1;
+                }
+            }
+            testing::expect_equal<i64>(n, a.len());
+            for 0..n |i| {
+                testing::expect_equal<i64>(b.get_or_panic(i), a.get_or_panic(i));
+            }
+        }
+    }
+}

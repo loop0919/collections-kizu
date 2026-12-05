@@ -1,0 +1,243 @@
+import collections::compare;
+import std::array;
+import std::testing;
+
+struct Order<T> {
+    less: ?fn(T, T) -> bool,
+    desc: bool,
+}
+
+fn (self: Order<T>) before(a: T, b: T) -> bool {
+    if self.less |f| {
+        return f(a, b);
+    }
+    if self.desc {
+        return compare::less<T>(b, a);
+    }
+    return compare::less<T>(a, b);
+}
+
+fn (self: Order<T>) before_at(values: array::Array<T>, i: i64, j: i64) -> bool {
+    if values.at(i) |a| {
+        if values.at(j) |b| {
+            return self.before(a, b);
+        }
+    }
+    testing::fail("collections::sorting: index out of bounds");
+    return false;
+}
+
+fn (self: Order<T>) same_at(values: array::Array<T>, i: i64, j: i64) -> bool {
+    return !self.before_at(values, i, j) and !self.before_at(values, j, i);
+}
+
+/// 小さいものから順に並べる。順序は `compare::less` による。
+pub fn sort<T>(var values: array::Array<T>) -> void {
+    run<T>(var values, Order<T> { less: null, desc: false });
+}
+
+/// 大きいものから順に並べる。
+pub fn sort_desc<T>(var values: array::Array<T>) -> void {
+    run<T>(var values, Order<T> { less: null, desc: true });
+}
+
+/// `less(a, b)` が真なら a を先にして並べる。
+pub fn sort_by<T>(var values: array::Array<T>, less: fn(T, T) -> bool) -> void {
+    run<T>(var values, Order<T> { less: less, desc: false });
+}
+
+fn run<T>(var values: array::Array<T>, order: Order<T>) -> void {
+    let length = values.len();
+    if length < 2 {
+        return;
+    }
+    quicksort<T>(var values, order, 0, length, depth_limit(length));
+}
+
+fn short() -> i64 {
+    return 16;
+}
+
+fn depth_limit(length: i64) -> i64 {
+    var levels = 0;
+    var rest = length;
+    while rest > 1 {
+        rest = rest / 2;
+        levels = levels + 1;
+    }
+    return levels * 2;
+}
+
+fn swap_items<T>(var values: array::Array<T>, i: i64, j: i64) -> void {
+    values.swap(i, j) catch testing::fail("collections::sorting: swap failed");
+}
+
+fn quicksort<T>(var values: array::Array<T>, order: Order<T>, start: i64, end: i64, depth: i64) -> void {
+    var low = start;
+    var high = end;
+    var left = depth;
+    while high - low > short() {
+        if left == 0 {
+            heapsort<T>(var values, order, low, high);
+            return;
+        }
+        left = left - 1;
+        move_median_to_front<T>(var values, order, low, high);
+        if low > 0 and order.same_at(values, low - 1, low) {
+            low = partition<T>(var values, order, low, high, true) + 1;
+            continue;
+        }
+        let split = partition<T>(var values, order, low, high, false);
+        if split - low < high - split {
+            quicksort<T>(var values, order, low, split, left);
+            low = split + 1;
+        } else {
+            quicksort<T>(var values, order, split + 1, high, left);
+            high = split;
+        }
+    }
+    insertion_sort<T>(var values, order, low, high);
+}
+
+fn partition<T>(var values: array::Array<T>, order: Order<T>, low: i64, high: i64, with_equal: bool) -> i64 {
+    var edge = low + 1;
+    var index = low + 1;
+    while index < high {
+        var before = order.before_at(values, index, low);
+        if with_equal {
+            before = !order.before_at(values, low, index);
+        }
+        swap_items<T>(var values, index, edge);
+        edge = edge + if before { 1 } else { 0 };
+        index = index + 1;
+    }
+    swap_items<T>(var values, low, edge - 1);
+    return edge - 1;
+}
+
+fn move_median_to_front<T>(var values: array::Array<T>, order: Order<T>, low: i64, high: i64) -> void {
+    let last = high - 1;
+    let middle = low + (high - low) / 2;
+    if order.before_at(values, middle, low) {
+        swap_items<T>(var values, middle, low);
+    }
+    if order.before_at(values, last, middle) {
+        swap_items<T>(var values, last, middle);
+        if order.before_at(values, middle, low) {
+            swap_items<T>(var values, middle, low);
+        }
+    }
+    swap_items<T>(var values, low, middle);
+}
+
+fn insertion_sort<T>(var values: array::Array<T>, order: Order<T>, low: i64, high: i64) -> void {
+    var index = low + 1;
+    while index < high {
+        var slot = index;
+        while slot > low and order.before_at(values, slot, slot - 1) {
+            swap_items<T>(var values, slot, slot - 1);
+            slot = slot - 1;
+        }
+        index = index + 1;
+    }
+}
+
+fn heapsort<T>(var values: array::Array<T>, order: Order<T>, low: i64, high: i64) -> void {
+    let length = high - low;
+    var start = length / 2;
+    while start > 0 {
+        start = start - 1;
+        sift_down<T>(var values, order, low, start, length);
+    }
+    var end = length;
+    while end > 1 {
+        end = end - 1;
+        swap_items<T>(var values, low, low + end);
+        sift_down<T>(var values, order, low, 0, end);
+    }
+}
+
+fn sift_down<T>(var values: array::Array<T>, order: Order<T>, low: i64, start: i64, end: i64) -> void {
+    var root = start;
+    while root < end / 2 {
+        let child = root * 2 + 1;
+        var larger = child;
+        if child + 1 < end and order.before_at(values, low + child, low + child + 1) {
+            larger = child + 1;
+        }
+        if !order.before_at(values, low + root, low + larger) {
+            return;
+        }
+        swap_items<T>(var values, low + root, low + larger);
+        root = larger;
+    }
+}
+
+fn bound<T>(values: array::Array<T>, key: T, order: Order<T>, upper: bool) -> i64 {
+    var lo = 0;
+    var hi = values.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        var go_right = false;
+        if values.at(mid) |v| {
+            if upper {
+                go_right = !order.before(key, v);
+            } else {
+                go_right = order.before(v, key);
+            }
+        }
+        if go_right {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+/// `!(values[i] < key)` となる最初の i を返す。なければ `len`。`values` は昇順であること。
+pub fn lower_bound<T>(values: array::Array<T>, key: T) -> i64 {
+    return bound<T>(values, key, Order<T> { less: null, desc: false }, false);
+}
+
+/// `key < values[i]` となる最初の i を返す。なければ `len`。`values` は昇順であること。
+pub fn upper_bound<T>(values: array::Array<T>, key: T) -> i64 {
+    return bound<T>(values, key, Order<T> { less: null, desc: false }, true);
+}
+
+/// `lower_bound` の、比較を `less` で行う版。`values` は `less` で並んでいること。
+pub fn lower_bound_by<T>(values: array::Array<T>, key: T, less: fn(T, T) -> bool) -> i64 {
+    return bound<T>(values, key, Order<T> { less: less, desc: false }, false);
+}
+
+/// `upper_bound` の、比較を `less` で行う版。`values` は `less` で並んでいること。
+pub fn upper_bound_by<T>(values: array::Array<T>, key: T, less: fn(T, T) -> bool) -> i64 {
+    return bound<T>(values, key, Order<T> { less: less, desc: false }, true);
+}
+
+/// ソート済みの配列から、隣り合う重複を除いて詰める。所有権を持つ T では使えない。
+pub fn unique<T>(var values: array::Array<T>) -> void {
+    comptime if std::meta::is_owner<T>() {
+        std::meta::unsupported<T>();
+    } else {
+        let n = values.len();
+        if n < 2 {
+            return;
+        }
+        let order = Order<T> { less: null, desc: false };
+        var write = 1;
+        var read = 1;
+        while read < n {
+            if !order.same_at(values, write - 1, read) {
+                if write != read {
+                    swap_items<T>(var values, write, read);
+                }
+                write = write + 1;
+            }
+            read = read + 1;
+        }
+        while values.len() > write {
+            values.pop();
+        }
+    }
+}

@@ -1,0 +1,11 @@
+import collections::sorting;
+import std::array;
+import std::mem;
+import std::string;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var a = array::new<string::String>(var r);
+        sorting::unique<string::String>(var a);
+    }
+}
