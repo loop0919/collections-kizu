@@ -27,6 +27,13 @@ fn has_top(h: heap::Heap<i64>) -> bool {
     return false;
 }
 
+fn has_item(h: heap::Heap<i64>, index: i64) -> bool {
+    if h.item_at(index) |_| {
+        return true;
+    }
+    return false;
+}
+
 fn expect_pop_string(var h: heap::Heap<string::String>, want: []u8) -> void {
     if h.pop() |s| {
         let bytes = s.as_bytes();
@@ -123,11 +130,40 @@ test "heap holds strings" {
     }
 }
 
+test "item_at visits every element once" {
+    region r(mem::page_backing()) {
+        var h = heap::new<i64>(var r);
+        var want = 0;
+        for 0..100 |i| {
+            let x = (i * 37) % 101;
+            h.push(var r, x);
+            want = want + x;
+        }
+        for 0..30 |_| {
+            want = want - h.pop_or_panic();
+        }
+        var sum = 0;
+        var count = 0;
+        for 0..h.len() |i| {
+            if h.item_at(i) |x| {
+                sum = sum + x;
+                count = count + 1;
+            }
+        }
+        testing::expect_equal<i64>(want, sum);
+        testing::expect_equal<i64>(70, count);
+        testing::expect(!has_item(h, h.len()));
+        testing::expect(!has_item(h, -1));
+        testing::expect_equal<i64>(70, h.len());
+    }
+}
+
 test "empty heap" {
     region r(mem::page_backing()) {
         var h = heap::new<i64>(var r);
         testing::expect(!has_value(h.pop()));
         testing::expect(!has_top(h));
+        testing::expect(!has_item(h, 0));
         testing::expect(h.is_empty());
         testing::expect_equal<i64>(0, h.len());
     }

@@ -104,6 +104,11 @@ pub fn (self: Heap<T>) top() -> ?&T {
     return self.items.at(0);
 }
 
+/// `index` 番目の値を借用で返す。範囲外なら null を返す。順序は決まっておらず、push と pop で変わる。
+pub fn (self: Heap<T>) item_at(index: i64) -> ?&T {
+    return self.items.at(index);
+}
+
 /// 入っている値の数を返す。
 pub fn (self: Heap<T>) len() -> i64 {
     return self.items.len();
