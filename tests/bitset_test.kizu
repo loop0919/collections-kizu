@@ -1,0 +1,245 @@
+import collections::bitset;
+import std::array;
+import std::mem;
+import std::rand;
+import std::testing;
+
+fn naive(var r: mem::Region, n: i64) -> array::Array<bool> {
+    var a = array::new<bool>(var r);
+    var i = 0;
+    while i < n {
+        a.push(var r, false);
+        i = i + 1;
+    }
+    return move a;
+}
+
+fn nv(a: array::Array<bool>, i: i64) -> bool {
+    if a.get(i) |v| {
+        return v;
+    }
+    return false;
+}
+
+fn same(b: bitset::Bitset, a: array::Array<bool>) -> void {
+    testing::expect_equal<i64>(b.len(), a.len());
+    var cnt = 0;
+    var i = 0;
+    while i < a.len() {
+        testing::expect_equal<bool>(b.test(i), nv(a, i));
+        if nv(a, i) {
+            cnt = cnt + 1;
+        }
+        i = i + 1;
+    }
+    testing::expect_equal<i64>(b.count(), cnt);
+}
+
+fn naive_shift_left(var a: array::Array<bool>, k: i64) -> void {
+    var i = a.len() - 1;
+    while i >= 0 {
+        var v = false;
+        if i - k >= 0 {
+            v = nv(a, i - k);
+        }
+        a.set(i, v) catch testing::fail("set");
+        i = i - 1;
+    }
+}
+
+fn naive_shift_right(var a: array::Array<bool>, k: i64) -> void {
+    var i = 0;
+    while i < a.len() {
+        var v = false;
+        if i + k < a.len() {
+            v = nv(a, i + k);
+        }
+        a.set(i, v) catch testing::fail("set");
+        i = i + 1;
+    }
+}
+
+fn naive_or_shift(var a: array::Array<bool>, k: i64) -> void {
+    var i = a.len() - 1;
+    while i >= 0 {
+        if i - k >= 0 {
+            if nv(a, i - k) {
+                a.set(i, true) catch testing::fail("set");
+            }
+        }
+        i = i - 1;
+    }
+}
+
+test "set, reset, flip and count" {
+    region r(mem::page_backing()) {
+        var b = bitset::new(var r, 130);
+        b.set(0);
+        b.set(64);
+        b.set(129);
+        b.reset(64);
+        b.flip(5);
+        testing::expect_equal<i64>(b.count(), 3);
+        testing::expect_equal<bool>(b.test(129), true);
+        testing::expect_equal<bool>(b.test(64), false);
+        testing::expect_equal<bool>(b.any(), true);
+    }
+}
+
+test "and, or and xor" {
+    region r(mem::page_backing()) {
+        var rng = rand::new(3);
+        var x = bitset::new(var r, 70);
+        var y = bitset::new(var r, 70);
+        var xa = naive(var r, 70);
+        var ya = naive(var r, 70);
+        var i = 0;
+        while i < 70 {
+            if rng.below(2) == 0 {
+                x.set(i);
+                xa.set(i, true) catch testing::fail("set");
+            }
+            if rng.below(2) == 0 {
+                y.set(i);
+                ya.set(i, true) catch testing::fail("set");
+            }
+            i = i + 1;
+        }
+        var a1 = x.clone(var r);
+        a1.and_with(y);
+        var o1 = x.clone(var r);
+        o1.or_with(y);
+        var x1 = x.clone(var r);
+        x1.xor_with(y);
+        var ea = naive(var r, 70);
+        var eo = naive(var r, 70);
+        var ex = naive(var r, 70);
+        i = 0;
+        while i < 70 {
+            ea.set(i, nv(xa, i) and nv(ya, i)) catch testing::fail("set");
+            eo.set(i, nv(xa, i) or nv(ya, i)) catch testing::fail("set");
+            ex.set(i, nv(xa, i) != nv(ya, i)) catch testing::fail("set");
+            i = i + 1;
+        }
+        same(a1, ea);
+        same(o1, eo);
+        same(x1, ex);
+        same(x, xa);
+    }
+}
+
+fn check_shifts(var r: mem::Region, k: i64) -> void {
+    var rng = rand::new(k + 100);
+    var b = bitset::new(var r, 200);
+    var a = naive(var r, 200);
+    var i = 0;
+    while i < 200 {
+        if rng.below(2) == 0 {
+            b.set(i);
+            a.set(i, true) catch testing::fail("set");
+        }
+        i = i + 1;
+    }
+    var l = b.clone(var r);
+    var la = a.clone(var r);
+    l.shift_left(k);
+    naive_shift_left(var la, k);
+    same(l, la);
+    var rr = b.clone(var r);
+    var ra = a.clone(var r);
+    rr.shift_right(k);
+    naive_shift_right(var ra, k);
+    same(rr, ra);
+    var o = b.clone(var r);
+    var oa = a.clone(var r);
+    o.or_shift_left(k);
+    naive_or_shift(var oa, k);
+    same(o, oa);
+}
+
+test "shifts across words" {
+    region r(mem::page_backing()) {
+        check_shifts(var r, 0);
+        check_shifts(var r, 1);
+        check_shifts(var r, 63);
+        check_shifts(var r, 64);
+        check_shifts(var r, 65);
+        check_shifts(var r, 130);
+        check_shifts(var r, 199);
+        check_shifts(var r, 200);
+        check_shifts(var r, 1000);
+    }
+}
+
+test "or_shift_left does subset sums" {
+    region r(mem::page_backing()) {
+        var b = bitset::new(var r, 16);
+        b.set(0);
+        b.or_shift_left(3);
+        b.or_shift_left(5);
+        b.or_shift_left(7);
+        var want = naive(var r, 16);
+        want.set(0, true) catch testing::fail("set");
+        want.set(3, true) catch testing::fail("set");
+        want.set(5, true) catch testing::fail("set");
+        want.set(7, true) catch testing::fail("set");
+        want.set(8, true) catch testing::fail("set");
+        want.set(10, true) catch testing::fail("set");
+        want.set(12, true) catch testing::fail("set");
+        want.set(15, true) catch testing::fail("set");
+        same(b, want);
+        testing::expect_equal<i64>(b.count(), 8);
+    }
+}
+
+test "bits past the end stay clear" {
+    region r(mem::page_backing()) {
+        var b = bitset::new(var r, 70);
+        b.set(69);
+        b.shift_left(1);
+        testing::expect_equal<i64>(b.count(), 0);
+        testing::expect_equal<bool>(b.none(), true);
+        b.set(69);
+        b.or_shift_left(1);
+        testing::expect_equal<i64>(b.count(), 1);
+    }
+}
+
+test "bitset matches a naive array under random operations" {
+    region r(mem::page_backing()) {
+        var rng = rand::new(12);
+        var b = bitset::new(var r, 200);
+        var a = naive(var r, 200);
+        var step = 0;
+        while step < 2000 {
+            let op = rng.below(7);
+            let i = rng.below(200);
+            if op == 0 {
+                b.set(i);
+                a.set(i, true) catch testing::fail("set");
+            } else if op == 1 {
+                b.reset(i);
+                a.set(i, false) catch testing::fail("set");
+            } else if op == 2 {
+                b.flip(i);
+                a.set(i, !nv(a, i)) catch testing::fail("set");
+            } else if op == 3 {
+                b.shift_left(i % 70);
+                naive_shift_left(var a, i % 70);
+            } else if op == 4 {
+                b.shift_right(i % 70);
+                naive_shift_right(var a, i % 70);
+            } else if op == 5 {
+                b.or_shift_left(i % 90);
+                naive_or_shift(var a, i % 90);
+            } else {
+                b.flip(i);
+                a.set(i, !nv(a, i)) catch testing::fail("set");
+                b.flip(i);
+                a.set(i, !nv(a, i)) catch testing::fail("set");
+            }
+            same(b, a);
+            step = step + 1;
+        }
+    }
+}

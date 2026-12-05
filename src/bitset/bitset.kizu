@@ -1,0 +1,276 @@
+import std::array;
+import std::mem;
+import std::testing;
+
+struct Words<T> {
+    items: array::Array<T>,
+}
+
+fn wrap<T>(move items: array::Array<T>) -> Words<T> {
+    return Words<T> { items: move items };
+}
+
+fn (self: Words<T>) get_or(i: i64, fallback: T) -> T {
+    if self.items.get(i) |v| {
+        return v;
+    }
+    return fallback;
+}
+
+fn (var self: Words<T>) put(i: i64, value: T) -> void {
+    self.items.set(i, value) catch testing::fail("collections::bitset: word out of range");
+}
+
+fn (self: Words<T>) len() -> i64 {
+    return self.items.len();
+}
+
+fn (self: Words<T>) copy(var r: mem::Region) -> Words<T> {
+    return Words<T> { items: self.items.clone(var r) };
+}
+
+fn (move self: Words<T>) deinit(var r: mem::Region) -> void {
+    let alloc = mem::region_allocator(var r);
+    self.items.deinit(alloc);
+}
+
+/// u64 の語に詰めた固定長のビット列。長さは作ったときから変わらない。
+pub struct Bitset {
+    words: Words<u64>,
+    size: i64,
+}
+
+fn word_count(size: i64) -> i64 {
+    return (size + 63) / 64;
+}
+
+fn out_of_range() -> void {
+    testing::fail("collections::bitset: index out of range");
+}
+
+/// 全ビットが 0 で、長さが `size` のビット列を作る。
+pub fn new(var r: mem::Region, size: i64) -> Bitset {
+    if size < 0 {
+        testing::fail("collections::bitset: negative size");
+    }
+    let n = word_count(size);
+    var words = array::new<u64>(var r);
+    var i = 0;
+    while i < n {
+        words.push(var r, cast<u64>(0));
+        i = i + 1;
+    }
+    return Bitset { words: wrap<u64>(move words), size: size };
+}
+
+/// ビット数を返す。
+fn (self: Bitset) len() -> i64 {
+    return self.size;
+}
+
+fn (self: Bitset) word(i: i64) -> u64 {
+    return self.words.get_or(i, cast<u64>(0));
+}
+
+fn (var self: Bitset) put_word(i: i64, w: u64) -> void {
+    self.words.put(i, w);
+}
+
+fn (var self: Bitset) trim() -> void {
+    let rest = self.size % 64;
+    if rest == 0 {
+        return;
+    }
+    let last = self.words.len() - 1;
+    let mask = (cast<u64>(1) << cast<u64>(rest)) - cast<u64>(1);
+    self.put_word(last, self.word(last) & mask);
+}
+
+fn (self: Bitset) check(i: i64) -> void {
+    if i < 0 {
+        out_of_range();
+    }
+    if i >= self.size {
+        out_of_range();
+    }
+}
+
+/// i 番目のビットが立っているかを返す。範囲外なら panic する。
+fn (self: Bitset) test(i: i64) -> bool {
+    self.check(i);
+    let w = self.word(i / 64);
+    return ((w >> cast<u64>(i % 64)) & cast<u64>(1)) != cast<u64>(0);
+}
+
+/// i 番目のビットを 1 にする。範囲外なら panic する。
+fn (var self: Bitset) set(i: i64) -> void {
+    self.check(i);
+    let b = cast<u64>(1) << cast<u64>(i % 64);
+    self.put_word(i / 64, self.word(i / 64) | b);
+}
+
+/// i 番目のビットを 0 にする。範囲外なら panic する。
+fn (var self: Bitset) reset(i: i64) -> void {
+    self.check(i);
+    let b = cast<u64>(1) << cast<u64>(i % 64);
+    self.put_word(i / 64, self.word(i / 64) & (b ^ cast<u64>(-1)));
+}
+
+/// i 番目のビットを反転する。範囲外なら panic する。
+fn (var self: Bitset) flip(i: i64) -> void {
+    self.check(i);
+    let b = cast<u64>(1) << cast<u64>(i % 64);
+    self.put_word(i / 64, self.word(i / 64) ^ b);
+}
+
+fn popcount(move_in: u64) -> i64 {
+    var x = move_in;
+    x = x - ((x >> cast<u64>(1)) & cast<u64>(6148914691236517205));
+    x = (x & cast<u64>(3689348814741910323)) + ((x >> cast<u64>(2)) & cast<u64>(3689348814741910323));
+    x = (x + (x >> cast<u64>(4))) & cast<u64>(1085102592571150095);
+    x = (x * cast<u64>(72340172838076673)) >> cast<u64>(56);
+    return cast<i64>(x);
+}
+
+/// 立っているビットの数を返す。
+fn (self: Bitset) count() -> i64 {
+    var total = 0;
+    var i = 0;
+    while i < self.words.len() {
+        total = total + popcount(self.word(i));
+        i = i + 1;
+    }
+    return total;
+}
+
+/// 立っているビットが 1 つでもあれば真。
+fn (self: Bitset) any() -> bool {
+    var i = 0;
+    while i < self.words.len() {
+        if self.word(i) != cast<u64>(0) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// 立っているビットが 1 つもなければ真。
+fn (self: Bitset) none() -> bool {
+    return !self.any();
+}
+
+fn (self: Bitset) check_same(other: Bitset) -> void {
+    if self.size != other.size {
+        testing::fail("collections::bitset: sizes differ");
+    }
+}
+
+/// 各ビットを other との論理積にする。長さが違えば panic する。
+fn (var self: Bitset) and_with(other: Bitset) -> void {
+    self.check_same(other);
+    var i = 0;
+    while i < self.words.len() {
+        self.put_word(i, self.word(i) & other.word(i));
+        i = i + 1;
+    }
+}
+
+/// 各ビットを other との論理和にする。長さが違えば panic する。
+fn (var self: Bitset) or_with(other: Bitset) -> void {
+    self.check_same(other);
+    var i = 0;
+    while i < self.words.len() {
+        self.put_word(i, self.word(i) | other.word(i));
+        i = i + 1;
+    }
+}
+
+/// 各ビットを other との排他的論理和にする。長さが違えば panic する。
+fn (var self: Bitset) xor_with(other: Bitset) -> void {
+    self.check_same(other);
+    var i = 0;
+    while i < self.words.len() {
+        self.put_word(i, self.word(i) ^ other.word(i));
+        i = i + 1;
+    }
+}
+
+fn (self: Bitset) shifted_left_word(i: i64, ws: i64, bs: i64) -> u64 {
+    let src = i - ws;
+    if src < 0 {
+        return cast<u64>(0);
+    }
+    var v = self.word(src) << cast<u64>(bs);
+    if bs > 0 {
+        if src > 0 {
+            v = v | (self.word(src - 1) >> cast<u64>(64 - bs));
+        }
+    }
+    return v;
+}
+
+/// k ビット上位へずらす。長さは変わらず、はみ出したビットは捨てる。
+fn (var self: Bitset) shift_left(k: i64) -> void {
+    if k < 0 {
+        testing::fail("collections::bitset: negative shift");
+    }
+    let ws = k / 64;
+    let bs = k % 64;
+    var i = self.words.len() - 1;
+    while i >= 0 {
+        self.put_word(i, self.shifted_left_word(i, ws, bs));
+        i = i - 1;
+    }
+    self.trim();
+}
+
+/// k ビット下位へずらす。長さは変わらず、はみ出したビットは捨てる。
+fn (var self: Bitset) shift_right(k: i64) -> void {
+    if k < 0 {
+        testing::fail("collections::bitset: negative shift");
+    }
+    let ws = k / 64;
+    let bs = k % 64;
+    let n = self.words.len();
+    var i = 0;
+    while i < n {
+        let src = i + ws;
+        var v = cast<u64>(0);
+        if src < n {
+            v = self.word(src) >> cast<u64>(bs);
+            if bs > 0 {
+                if src + 1 < n {
+                    v = v | (self.word(src + 1) << cast<u64>(64 - bs));
+                }
+            }
+        }
+        self.put_word(i, v);
+        i = i + 1;
+    }
+}
+
+/// `self |= self << k` を、確保せずに上の語から行う。
+fn (var self: Bitset) or_shift_left(k: i64) -> void {
+    if k < 0 {
+        testing::fail("collections::bitset: negative shift");
+    }
+    let ws = k / 64;
+    let bs = k % 64;
+    var i = self.words.len() - 1;
+    while i >= ws {
+        self.put_word(i, self.word(i) | self.shifted_left_word(i, ws, bs));
+        i = i - 1;
+    }
+    self.trim();
+}
+
+/// 同じ中身の別のビット列を作る。
+fn (self: Bitset) clone(var r: mem::Region) -> Bitset {
+    return Bitset { words: self.words.copy(var r), size: self.size };
+}
+
+/// ビット列を解放する。
+fn (move self: Bitset) deinit(var r: mem::Region) -> void {
+    self.words.deinit(var r);
+}

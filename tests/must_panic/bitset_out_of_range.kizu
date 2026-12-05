@@ -1,0 +1,9 @@
+import collections::bitset;
+import std::mem;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        let b = bitset::new(var r, 10);
+        b.test(10);
+    }
+}
