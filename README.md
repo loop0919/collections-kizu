@@ -14,14 +14,16 @@ v0.23.0 だけを対象にする。
 
 ### GitHub 依存
 
-`kizu.toml` に書き、`kizu fetch` で取得する。`rev` と `sha256` は公開時に埋める。
+`kizu.toml` に書き、`kizu fetch` で取得する。`sha256` は、GitHub が配る `v0.1.0` の tar.gz（`https://github.com/loop0919/collections-kizu/archive/refs/tags/v0.1.0.tar.gz`）の SHA-256 である。
 
 ```toml
 [dependencies.collections]
-github = "<owner>/collections-kizu"
-rev = "<コミットの SHA を入れる>"
-sha256 = "<sha256 を入れる>"
+github = "loop0919/collections-kizu"
+rev = "v0.1.0"
+sha256 = "96276f9fde82d0967c767e56afc5f6e5df5d90ea4a6d695561d96214177b2fcb"
 ```
+
+`kizu fetch` のあと、パッケージのディレクトリを渡して実行する（`kizu run .`）。ファイルを渡す `kizu run src/main.kizu` では、依存が見つからない。
 
 ### `kizu run --package`
 
