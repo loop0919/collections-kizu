@@ -1,0 +1,211 @@
+import collections::hash_set;
+import std::mem;
+import std::rand;
+import std::string;
+import std::testing;
+
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+fn has_value(x: ?i64) -> bool {
+    if x |_| {
+        return true;
+    }
+    return false;
+}
+
+fn make_key(var r: mem::Region, i: i64) -> string::String {
+    var name = string::new(var r);
+    name.append_byte(var r, cast<u8>(107));
+    name.append_byte(var r, cast<u8>(48 + i / 100));
+    name.append_byte(var r, cast<u8>(48 + (i / 10) % 10));
+    name.append_byte(var r, cast<u8>(48 + i % 10));
+    return move name;
+}
+
+test "hash_set inserts, finds and removes integers" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<i64>(var r);
+        testing::expect(s.insert(var r, 3));
+        testing::expect(!s.insert(var r, 3));
+        testing::expect(s.contains(3));
+        if s.remove(3) |v| {
+            testing::expect_equal<i64>(3, v);
+        } else {
+            testing::expect(false);
+        }
+        testing::expect(!s.contains(3));
+    }
+}
+
+test "hash_set holds struct keys" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<Point>(var r);
+        testing::expect(s.insert(var r, Point { x: 1, y: 2 }));
+        testing::expect(s.contains(Point { x: 1, y: 2 }));
+        testing::expect(!s.contains(Point { x: 2, y: 1 }));
+    }
+}
+
+test "hash_set holds strings and finds them by bytes" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<string::String>(var r);
+        let a = string::from_bytes(var r, "apple");
+        testing::expect(s.insert(var r, move a));
+        testing::expect(s.contains_bytes("apple"));
+        testing::expect(!s.contains_bytes("apples"));
+        let b = string::from_bytes(var r, "apple");
+        testing::expect(!s.insert(var r, move b));
+        testing::expect_equal<i64>(1, s.len());
+        if s.remove_bytes("apple") |got| {
+            let bytes = got.as_bytes();
+            testing::expect_equal<i64>(0, mem::compare(bytes, "apple"));
+        } else {
+            testing::expect(false);
+        }
+        testing::expect(!s.contains_bytes("apple"));
+        testing::expect_equal<i64>(0, s.len());
+    }
+}
+
+test "iteration visits every entry once" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<i64>(var r);
+        for 0..100 |i| {
+            s.insert(var r, i);
+        }
+        var want = 0;
+        for 0..100 |i| {
+            if i < 50 and i % 2 == 0 {
+                s.remove(i);
+            } else {
+                want = want + i;
+            }
+        }
+        var sum = 0;
+        var count = 0;
+        for 0..s.len() |i| {
+            if s.key_at(i) |k| {
+                sum = sum + k;
+                count = count + 1;
+            }
+        }
+        testing::expect_equal<i64>(want, sum);
+        testing::expect_equal<i64>(s.len(), count);
+        testing::expect(!has_ref(s, s.len()));
+        testing::expect(!has_ref(s, -1));
+    }
+}
+
+fn has_ref(s: hash_set::HashSet<i64>, index: i64) -> bool {
+    if s.key_at(index) |_| {
+        return true;
+    }
+    return false;
+}
+
+test "keys that share low bits" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<i64>(var r);
+        for 0..20000 |i| {
+            testing::expect(s.insert(var r, i * 1048576));
+        }
+        for 0..20000 |i| {
+            testing::expect(s.contains(i * 1048576));
+        }
+        testing::expect_equal<i64>(20000, s.len());
+    }
+}
+
+test "integer extremes are keys" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<i64>(var r);
+        s.insert(var r, -9223372036854775807 - 1);
+        s.insert(var r, 9223372036854775807);
+        s.insert(var r, -1);
+        testing::expect(s.contains(-9223372036854775807 - 1));
+        testing::expect(s.contains(9223372036854775807));
+        testing::expect(s.contains(-1));
+        testing::expect(!s.contains(0));
+    }
+}
+
+test "strings survive removals" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<string::String>(var r);
+        var rng = rand::new(4);
+        for 0..300 |i| {
+            let name = make_key(var r, i);
+            testing::expect(s.insert(var r, move name));
+        }
+        var gone = [300]bool{};
+        var removed = 0;
+        while removed < 150 {
+            let i = rng.below(300);
+            if !gone[i] {
+                gone[i] = true;
+                removed = removed + 1;
+                let name = make_key(var r, i);
+                let bytes = name.as_bytes();
+                var ok = false;
+                if s.remove_bytes(bytes) |got| {
+                    let gb = got.as_bytes();
+                    ok = mem::compare(gb, bytes) == 0;
+                }
+                testing::expect(ok);
+            }
+        }
+        for 0..300 |i| {
+            let name = make_key(var r, i);
+            let bytes = name.as_bytes();
+            testing::expect(s.contains_bytes(bytes) != gone[i]);
+        }
+        testing::expect_equal<i64>(150, s.len());
+        let again = make_key(var r, 5);
+        s.insert(var r, move again);
+        let name = make_key(var r, 5);
+        let bytes = name.as_bytes();
+        testing::expect(s.contains_bytes(bytes));
+    }
+}
+
+test "hash_set matches a naive array under random operations" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<i64>(var r);
+        var rng = rand::new(3);
+        var present = [300]bool{};
+        var n = 0;
+        for 0..5000 |_| {
+            let k = rng.below(300);
+            let op = rng.below(3);
+            if op == 0 {
+                testing::expect(s.insert(var r, k) == !present[k]);
+                if !present[k] {
+                    n = n + 1;
+                }
+                present[k] = true;
+            } else if op == 1 {
+                testing::expect(has_value(s.remove(k)) == present[k]);
+                if present[k] {
+                    n = n - 1;
+                }
+                present[k] = false;
+            } else {
+                testing::expect(s.contains(k) == present[k]);
+            }
+            testing::expect_equal<i64>(n, s.len());
+        }
+    }
+}
+
+test "empty hash_set" {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<i64>(var r);
+        testing::expect(!s.contains(1));
+        testing::expect(!has_value(s.remove(1)));
+        testing::expect(!has_ref(s, 0));
+        testing::expect(s.is_empty());
+    }
+}

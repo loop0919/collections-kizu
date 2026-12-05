@@ -1,0 +1,10 @@
+import collections::hash_map;
+import std::array;
+import std::mem;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        let m = hash_map::new<i64, array::Array<i64>>(var r);
+        m.get(1);
+    }
+}

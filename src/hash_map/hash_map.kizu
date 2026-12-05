@@ -1,0 +1,211 @@
+import collections::internal::dense;
+import collections::internal::hashtable;
+import std::array;
+import std::mem;
+import std::string;
+
+/// 開番地法のハッシュ表による連想配列。キーは整数、String、`pub` フィールドだけの構造体で、値は型を問わない。
+pub struct HashMap<K, V> {
+    table: hashtable::Table<K>,
+    values: array::Array<V>,
+}
+
+/// 空のハッシュ表を作る。
+pub fn new<K, V>(var r: mem::Region) -> HashMap<K, V> {
+    let t = hashtable::new<K>(var r);
+    let v = array::new<V>(var r);
+    return HashMap<K, V> { table: move t, values: move v };
+}
+
+fn (var self: HashMap<K, V>) add_at(var r: mem::Region, move key: K, h: u64, move value: V) -> void {
+    let n = self.table.len();
+    self.table.add(var r, move key, h);
+    dense::add<V>(var self.values, var r, n, move value);
+}
+
+fn (var self: HashMap<K, V>) take_at(index: i64) -> V {
+    let n = self.table.len();
+    self.table.retire(index);
+    return dense::take<V>(var self.values, index, n);
+}
+
+/// キーに値を結びつけ、前の値を返す。キーがなかったときは null を返す。
+fn (var self: HashMap<K, V>) put(var r: mem::Region, move key: K, move value: V) -> ?V {
+    let h = self.table.hash_of(key);
+    let i = self.table.find(key, h);
+    if i < 0 {
+        self.add_at(var r, move key, h, move value);
+        return null;
+    }
+    self.table.park(var r, move key);
+    return self.values.replace(i, move value);
+}
+
+/// バイト列から作る String のキーに値を結びつけ、前の値を返す。K が String のときだけ使える。
+fn (var self: HashMap<K, V>) put_bytes(var r: mem::Region, key: []u8, move value: V) -> ?V {
+    comptime if K == type<string::String> {
+        let h = self.table.hash_of_bytes(key);
+        let i = self.table.find_bytes(key, h);
+        if i < 0 {
+            let k = string::from_bytes(var r, key);
+            self.add_at(var r, move k, h, move value);
+            return null;
+        }
+        return self.values.replace(i, move value);
+    } else {
+        std::meta::unsupported<K>();
+        return null;
+    }
+}
+
+/// 値のコピーを返す。なければ null を返す。V が所有権を持つ型のときはコンパイルエラーになる（`at` を使う）。
+fn (self: HashMap<K, V>) get(key: K) -> ?V {
+    comptime if std::meta::is_owner<V>() {
+        std::meta::unsupported<V>();
+        return null;
+    } else {
+        let i = self.table.find(key, self.table.hash_of(key));
+        if i < 0 {
+            return null;
+        }
+        return self.values.get(i);
+    }
+}
+
+/// 値を借用で返す。なければ null を返す。
+fn (self: HashMap<K, V>) at(key: K) -> ?&V {
+    let i = self.table.find(key, self.table.hash_of(key));
+    if i < 0 {
+        return null;
+    }
+    return self.values.at(i);
+}
+
+/// 値を書き換え可能な借用で返す。なければ null を返す。
+fn (var self: HashMap<K, V>) at_mut(key: K) -> ?&var V {
+    let i = self.table.find(key, self.table.hash_of(key));
+    if i < 0 {
+        return null;
+    }
+    return self.values.at_mut(i);
+}
+
+/// キーがなければ `default` で入れる。あれば何もせず、使わなかった key と default は預かる。
+/// 借用を返す `at_mut_or_put` は Kizu v0.23.0 では書けないため、`ensure` のあとに `at_mut` を呼ぶ。
+fn (var self: HashMap<K, V>) ensure(var r: mem::Region, move key: K, move default: V) -> void {
+    let h = self.table.hash_of(key);
+    let i = self.table.find(key, h);
+    if i < 0 {
+        self.add_at(var r, move key, h, move default);
+    } else {
+        self.table.park(var r, move key);
+        dense::park<V>(var self.values, var r, move default);
+    }
+}
+
+/// キーが入っているかどうかを返す。
+fn (self: HashMap<K, V>) contains(key: K) -> bool {
+    return self.table.find(key, self.table.hash_of(key)) >= 0;
+}
+
+/// キーと値を取り除き、値を返す。なければ null を返す。
+fn (var self: HashMap<K, V>) remove(key: K) -> ?V {
+    let i = self.table.find(key, self.table.hash_of(key));
+    if i < 0 {
+        return null;
+    }
+    return self.take_at(i);
+}
+
+fn (self: HashMap<K, V>) index_of_bytes(key: []u8) -> i64 {
+    comptime if K == type<string::String> {
+        return self.table.find_bytes(key, self.table.hash_of_bytes(key));
+    } else {
+        std::meta::unsupported<K>();
+        return -1;
+    }
+}
+
+/// `get` のバイト列版。K が String のときだけ使える。
+fn (self: HashMap<K, V>) get_bytes(key: []u8) -> ?V {
+    comptime if std::meta::is_owner<V>() {
+        std::meta::unsupported<V>();
+        return null;
+    } else {
+        let i = self.index_of_bytes(key);
+        if i < 0 {
+            return null;
+        }
+        return self.values.get(i);
+    }
+}
+
+/// `at` のバイト列版。K が String のときだけ使える。
+fn (self: HashMap<K, V>) at_bytes(key: []u8) -> ?&V {
+    let i = self.index_of_bytes(key);
+    if i < 0 {
+        return null;
+    }
+    return self.values.at(i);
+}
+
+/// `at_mut` のバイト列版。K が String のときだけ使える。
+fn (var self: HashMap<K, V>) at_mut_bytes(key: []u8) -> ?&var V {
+    let i = self.index_of_bytes(key);
+    if i < 0 {
+        return null;
+    }
+    return self.values.at_mut(i);
+}
+
+/// `contains` のバイト列版。K が String のときだけ使える。
+fn (self: HashMap<K, V>) contains_bytes(key: []u8) -> bool {
+    return self.index_of_bytes(key) >= 0;
+}
+
+/// `remove` のバイト列版。K が String のときだけ使える。
+fn (var self: HashMap<K, V>) remove_bytes(key: []u8) -> ?V {
+    let i = self.index_of_bytes(key);
+    if i < 0 {
+        return null;
+    }
+    return self.take_at(i);
+}
+
+/// `index` 番目のキーを借用で返す。範囲外なら null を返す。順序は決まっておらず、削除で変わる。
+fn (self: HashMap<K, V>) key_at(index: i64) -> ?&K {
+    return self.table.key_at(index);
+}
+
+/// `index` 番目の値を借用で返す。`key_at` と同じ並びである。
+fn (self: HashMap<K, V>) value_at(index: i64) -> ?&V {
+    if index < 0 or index >= self.table.len() {
+        return null;
+    }
+    return self.values.at(index);
+}
+
+/// `index` 番目の値を書き換え可能な借用で返す。
+fn (var self: HashMap<K, V>) value_at_mut(index: i64) -> ?&var V {
+    if index < 0 or index >= self.table.len() {
+        return null;
+    }
+    return self.values.at_mut(index);
+}
+
+/// 入っているキーの数を返す。
+fn (self: HashMap<K, V>) len() -> i64 {
+    return self.table.len();
+}
+
+/// 空かどうかを返す。
+fn (self: HashMap<K, V>) is_empty() -> bool {
+    return self.table.len() == 0;
+}
+
+/// 表を閉じ、残ったキーと値を解放する。
+fn (move self: HashMap<K, V>) deinit(var r: mem::Region) -> void {
+    self.table.deinit(var r);
+    let alloc = mem::region_allocator(var r);
+    self.values.deinit(alloc);
+}

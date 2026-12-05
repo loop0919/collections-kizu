@@ -1,0 +1,264 @@
+import collections::hash_map;
+import std::array;
+import std::mem;
+import std::rand;
+import std::string;
+import std::testing;
+
+fn has_value(x: ?i64) -> bool {
+    if x |_| {
+        return true;
+    }
+    return false;
+}
+
+fn expect_get(m: hash_map::HashMap<i64, i64>, key: i64, want: i64) -> void {
+    if m.get(key) |v| {
+        testing::expect_equal<i64>(want, v);
+    } else {
+        testing::expect(false);
+    }
+}
+
+fn bump(var m: hash_map::HashMap<string::String, i64>, key: []u8) -> void {
+    if m.at_mut_bytes(key) |var c| {
+        c = c + 1;
+    }
+}
+
+fn make_key(var r: mem::Region, i: i64) -> string::String {
+    var name = string::new(var r);
+    name.append_byte(var r, cast<u8>(107));
+    name.append_byte(var r, cast<u8>(48 + i / 100));
+    name.append_byte(var r, cast<u8>(48 + (i / 10) % 10));
+    name.append_byte(var r, cast<u8>(48 + i % 10));
+    return move name;
+}
+
+test "hash_map put returns the previous value" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<i64, i64>(var r);
+        testing::expect(!has_value(m.put(var r, 1, 10)));
+        if m.put(var r, 1, 20) |old| {
+            testing::expect_equal<i64>(10, old);
+        } else {
+            testing::expect(false);
+        }
+        expect_get(m, 1, 20);
+        testing::expect_equal<i64>(1, m.len());
+    }
+}
+
+test "hash_map at_mut updates in place" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<i64, i64>(var r);
+        m.put(var r, 1, 20);
+        if m.at_mut(1) |var v| {
+            v = v + 5;
+        }
+        expect_get(m, 1, 25);
+    }
+}
+
+test "hash_map counts words with string keys" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<string::String, i64>(var r);
+        let a1 = string::from_bytes(var r, "a");
+        let b1 = string::from_bytes(var r, "b");
+        let a2 = string::from_bytes(var r, "a");
+        m.ensure(var r, move a1, 0);
+        m.ensure(var r, move b1, 0);
+        m.ensure(var r, move a2, 0);
+        bump(var m, "a");
+        bump(var m, "b");
+        bump(var m, "a");
+        if m.get_bytes("a") |v| {
+            testing::expect_equal<i64>(2, v);
+        } else {
+            testing::expect(false);
+        }
+        if m.get_bytes("b") |v| {
+            testing::expect_equal<i64>(1, v);
+        } else {
+            testing::expect(false);
+        }
+        m.put_bytes(var r, "c", 7);
+        if m.get_bytes("c") |v| {
+            testing::expect_equal<i64>(7, v);
+        } else {
+            testing::expect(false);
+        }
+        testing::expect_equal<i64>(3, m.len());
+    }
+}
+
+test "hash_map holds arrays as values" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<i64, array::Array<i64>>(var r);
+        let empty = array::new<i64>(var r);
+        m.ensure(var r, 1, move empty);
+        if m.at_mut(1) |var list| {
+            list.push(var r, 5);
+        }
+        let empty2 = array::new<i64>(var r);
+        m.ensure(var r, 1, move empty2);
+        if m.at_mut(1) |var again| {
+            again.push(var r, 6);
+        }
+        if m.at(1) |a| {
+            testing::expect_equal<i64>(2, a.len());
+        } else {
+            testing::expect(false);
+        }
+    }
+}
+
+test "strings survive removals and re-adds with a dead tail" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<string::String, i64>(var r);
+        var rng = rand::new(5);
+        for 0..300 |i| {
+            let k = make_key(var r, i);
+            testing::expect(!has_value(m.put(var r, move k, i)));
+        }
+        var gone = [300]bool{};
+        var removed = 0;
+        while removed < 150 {
+            let i = rng.below(300);
+            if !gone[i] {
+                gone[i] = true;
+                removed = removed + 1;
+                let name = make_key(var r, i);
+                let bytes = name.as_bytes();
+                if m.remove_bytes(bytes) |v| {
+                    testing::expect_equal<i64>(i, v);
+                } else {
+                    testing::expect(false);
+                }
+            }
+        }
+        for 0..50 |i| {
+            let k = make_key(var r, 300 + i);
+            testing::expect(!has_value(m.put(var r, move k, 300 + i)));
+            let dup = make_key(var r, 300 + i);
+            testing::expect(has_value(m.put(var r, move dup, 0 - i)));
+        }
+        for 0..350 |i| {
+            let name = make_key(var r, i);
+            let bytes = name.as_bytes();
+            if i < 300 and gone[i] {
+                testing::expect(!m.contains_bytes(bytes));
+            } else if m.get_bytes(bytes) |v| {
+                if i < 300 {
+                    testing::expect_equal<i64>(i, v);
+                } else {
+                    testing::expect_equal<i64>(0 - (i - 300), v);
+                }
+            } else {
+                testing::expect(false);
+            }
+        }
+        testing::expect_equal<i64>(200, m.len());
+    }
+}
+
+test "iteration visits every entry once" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<i64, i64>(var r);
+        for 0..100 |i| {
+            m.put(var r, i, i * 2);
+        }
+        var want = 0;
+        for 0..100 |i| {
+            if i < 50 and i % 2 == 0 {
+                m.remove(i);
+            } else {
+                want = want + i;
+            }
+        }
+        var sum = 0;
+        for 0..m.len() |i| {
+            if m.key_at(i) |k| {
+                sum = sum + k;
+                if m.value_at(i) |v| {
+                    testing::expect_equal<i64>(k * 2, v);
+                } else {
+                    testing::expect(false);
+                }
+            }
+        }
+        testing::expect_equal<i64>(want, sum);
+    }
+}
+
+test "keys that share low bits" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<i64, i64>(var r);
+        for 0..20000 |i| {
+            m.put(var r, i * 1048576, i);
+        }
+        for 0..20000 |i| {
+            expect_get(m, i * 1048576, i);
+        }
+        testing::expect_equal<i64>(20000, m.len());
+    }
+}
+
+test "hash_map matches a naive array under random operations" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<i64, i64>(var r);
+        var rng = rand::new(3);
+        var present = [300]bool{};
+        var val = [300]i64{};
+        var n = 0;
+        for 0..5000 |step| {
+            let k = rng.below(300);
+            let op = rng.below(3);
+            if op == 0 {
+                let old = m.put(var r, k, step);
+                testing::expect(has_value(old) == present[k]);
+                if old |o| {
+                    testing::expect_equal<i64>(val[k], o);
+                }
+                if !present[k] {
+                    n = n + 1;
+                }
+                present[k] = true;
+                val[k] = step;
+            } else if op == 1 {
+                let old = m.remove(k);
+                testing::expect(has_value(old) == present[k]);
+                if old |o| {
+                    testing::expect_equal<i64>(val[k], o);
+                    n = n - 1;
+                }
+                present[k] = false;
+            } else {
+                let got = m.get(k);
+                testing::expect(has_value(got) == present[k]);
+                if got |g| {
+                    testing::expect_equal<i64>(val[k], g);
+                }
+            }
+            testing::expect_equal<i64>(n, m.len());
+        }
+    }
+}
+
+test "empty hash_map" {
+    region r(mem::page_backing()) {
+        var m = hash_map::new<i64, i64>(var r);
+        testing::expect(!has_value(m.get(1)));
+        testing::expect(!has_value(m.remove(1)));
+        testing::expect(!m.contains(1));
+        testing::expect(m.is_empty());
+        var any = false;
+        if m.at(1) |_| {
+            any = true;
+        }
+        if m.key_at(0) |_| {
+            any = true;
+        }
+        testing::expect(!any);
+    }
+}

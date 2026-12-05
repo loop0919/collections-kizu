@@ -1,0 +1,83 @@
+import collections::internal::hashtable;
+import std::mem;
+import std::string;
+
+/// 開番地法のハッシュ表による集合。キーは整数、String、`pub` フィールドだけの構造体である。
+pub struct HashSet<K> {
+    table: hashtable::Table<K>,
+}
+
+/// 空のハッシュ集合を作る。
+pub fn new<K>(var r: mem::Region) -> HashSet<K> {
+    let t = hashtable::new<K>(var r);
+    return HashSet<K> { table: move t };
+}
+
+/// キーを入れる。新しく入れたら真、すでにあれば偽を返す。
+fn (var self: HashSet<K>) insert(var r: mem::Region, move key: K) -> bool {
+    let h = self.table.hash_of(key);
+    if self.table.find(key, h) >= 0 {
+        self.table.park(var r, move key);
+        return false;
+    }
+    self.table.add(var r, move key, h);
+    return true;
+}
+
+/// キーを取り除いて返す。なければ null を返す。
+fn (var self: HashSet<K>) remove(key: K) -> ?K {
+    let i = self.table.find(key, self.table.hash_of(key));
+    if i < 0 {
+        return null;
+    }
+    return self.table.take(i);
+}
+
+/// キーが入っているかどうかを返す。
+fn (self: HashSet<K>) contains(key: K) -> bool {
+    return self.table.find(key, self.table.hash_of(key)) >= 0;
+}
+
+/// バイト列と等しい String のキーが入っているかどうかを返す。K が String のときだけ使える。
+fn (self: HashSet<K>) contains_bytes(key: []u8) -> bool {
+    comptime if K == type<string::String> {
+        return self.table.find_bytes(key, self.table.hash_of_bytes(key)) >= 0;
+    } else {
+        std::meta::unsupported<K>();
+        return false;
+    }
+}
+
+/// バイト列と等しい String のキーを取り除いて返す。なければ null を返す。K が String のときだけ使える。
+fn (var self: HashSet<K>) remove_bytes(key: []u8) -> ?K {
+    comptime if K == type<string::String> {
+        let i = self.table.find_bytes(key, self.table.hash_of_bytes(key));
+        if i < 0 {
+            return null;
+        }
+        return self.table.take(i);
+    } else {
+        std::meta::unsupported<K>();
+        return null;
+    }
+}
+
+/// `index` 番目のキーを借用で返す。範囲外なら null を返す。順序は決まっておらず、削除で変わる。
+fn (self: HashSet<K>) key_at(index: i64) -> ?&K {
+    return self.table.key_at(index);
+}
+
+/// 入っているキーの数を返す。
+fn (self: HashSet<K>) len() -> i64 {
+    return self.table.len();
+}
+
+/// 空かどうかを返す。
+fn (self: HashSet<K>) is_empty() -> bool {
+    return self.table.len() == 0;
+}
+
+/// 集合を閉じ、残ったキーを解放する。
+fn (move self: HashSet<K>) deinit(var r: mem::Region) -> void {
+    self.table.deinit(var r);
+}

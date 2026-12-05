@@ -1,0 +1,189 @@
+import collections::compare;
+import collections::internal::dense;
+import std::array;
+import std::mem;
+import std::process;
+import std::testing;
+
+pub struct Table<K> {
+    keys: array::Array<K>,
+    hashes: array::Array<u64>,
+    slots: array::Array<i64>,
+    live: i64,
+    seed: u64,
+}
+
+pub fn new<K>(var r: mem::Region) -> Table<K> {
+    let keys = array::new<K>(var r);
+    let hashes = array::new<u64>(var r);
+    var slots = array::new<i64>(var r);
+    for 0..8 |_| {
+        slots.push(var r, -1);
+    }
+    let seed = compare::hash<i64>(cast<u64>(0), process::unix_millis());
+    return Table<K> { keys: move keys, hashes: move hashes, slots: move slots, live: 0, seed: seed };
+}
+
+fn (self: Table<K>) mask() -> i64 {
+    return self.slots.len() - 1;
+}
+
+fn (self: Table<K>) slot(pos: i64) -> i64 {
+    return self.slots.get_or_panic(pos);
+}
+
+fn (var self: Table<K>) set_slot(pos: i64, value: i64) -> void {
+    self.slots.set(pos, value) catch testing::fail("collections::hashtable: slot out of range");
+}
+
+fn (self: Table<K>) home(h: u64) -> i64 {
+    return cast<i64>(h & cast<u64>(self.mask()));
+}
+
+fn (self: Table<K>) len() -> i64 {
+    return self.live;
+}
+
+fn (self: Table<K>) hash_of(key: K) -> u64 {
+    return compare::hash<K>(self.seed, key);
+}
+
+fn (self: Table<K>) hash_of_bytes(key: []u8) -> u64 {
+    return compare::hash_bytes(self.seed, key);
+}
+
+fn (self: Table<K>) find(key: K, h: u64) -> i64 {
+    var pos = self.home(h);
+    while true {
+        let s = self.slot(pos);
+        if s < 0 {
+            return -1;
+        }
+        if self.hashes.get_or_panic(s) == h {
+            if self.keys.at(s) |k| {
+                if compare::equal<K>(k, key) {
+                    return s;
+                }
+            }
+        }
+        pos = (pos + 1) & self.mask();
+    }
+    return -1;
+}
+
+fn (self: Table<K>) find_bytes(key: []u8, h: u64) -> i64 {
+    var pos = self.home(h);
+    while true {
+        let s = self.slot(pos);
+        if s < 0 {
+            return -1;
+        }
+        if self.hashes.get_or_panic(s) == h {
+            if self.keys.at(s) |k| {
+                if compare::compare_bytes<K>(k, key) == 0 {
+                    return s;
+                }
+            }
+        }
+        pos = (pos + 1) & self.mask();
+    }
+    return -1;
+}
+
+fn (var self: Table<K>) place(index: i64, h: u64) -> void {
+    var pos = self.home(h);
+    while self.slot(pos) >= 0 {
+        pos = (pos + 1) & self.mask();
+    }
+    self.set_slot(pos, index);
+}
+
+fn (var self: Table<K>) grow(var r: mem::Region) -> void {
+    let n = self.slots.len();
+    for 0..n |i| {
+        self.set_slot(i, -1);
+    }
+    for 0..n |_| {
+        self.slots.push(var r, -1);
+    }
+    for 0..self.live |i| {
+        self.place(i, self.hashes.get_or_panic(i));
+    }
+}
+
+fn (var self: Table<K>) add(var r: mem::Region, move key: K, h: u64) -> i64 {
+    if (self.live + 1) * 2 > self.slots.len() {
+        self.grow(var r);
+    }
+    let index = self.live;
+    dense::add<K>(var self.keys, var r, index, move key);
+    self.hashes.push(var r, h);
+    self.place(index, h);
+    self.live = self.live + 1;
+    return index;
+}
+
+fn (var self: Table<K>) park(var r: mem::Region, move key: K) -> void {
+    dense::park<K>(var self.keys, var r, move key);
+}
+
+fn (self: Table<K>) key_at(index: i64) -> ?&K {
+    if index < 0 or index >= self.live {
+        return null;
+    }
+    return self.keys.at(index);
+}
+
+fn (self: Table<K>) slot_of(index: i64) -> i64 {
+    var pos = self.home(self.hashes.get_or_panic(index));
+    while self.slot(pos) != index {
+        pos = (pos + 1) & self.mask();
+    }
+    return pos;
+}
+
+fn (var self: Table<K>) detach(index: i64) -> void {
+    var hole = self.slot_of(index);
+    var pos = hole;
+    while true {
+        pos = (pos + 1) & self.mask();
+        let s = self.slot(pos);
+        if s < 0 {
+            break;
+        }
+        let home = self.home(self.hashes.get_or_panic(s));
+        if ((pos - home) & self.mask()) >= ((pos - hole) & self.mask()) {
+            self.set_slot(hole, s);
+            hole = pos;
+        }
+    }
+    self.set_slot(hole, -1);
+    let last = self.live - 1;
+    if index != last {
+        let at = self.slot_of(last);
+        self.set_slot(at, index);
+        self.hashes.swap(index, last) catch testing::fail("collections::hashtable: swap failed");
+    }
+    self.hashes.pop();
+}
+
+fn (var self: Table<K>) take(index: i64) -> K {
+    self.detach(index);
+    let n = self.live;
+    self.live = n - 1;
+    return dense::take<K>(var self.keys, index, n);
+}
+
+fn (var self: Table<K>) retire(index: i64) -> void {
+    self.detach(index);
+    let n = self.live;
+    self.live = n - 1;
+    dense::retire<K>(var self.keys, index, n);
+}
+
+fn (move self: Table<K>) deinit(var r: mem::Region) -> void {
+    let alloc = mem::region_allocator(var r);
+    self.keys.deinit(alloc);
+    self.hashes.deinit(alloc);
+    self.slots.deinit(alloc);
+}
