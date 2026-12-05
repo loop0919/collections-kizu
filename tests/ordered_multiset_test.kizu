@@ -1,3 +1,4 @@
+import collections::compare;
 import collections::ordered_multiset;
 import std::mem;
 import std::rand;
@@ -64,6 +65,14 @@ fn expect_query(s: ordered_multiset::OrderedMultiset<i64>, what: []u8, k: i64, h
     } else {
         testing::fail("ordered_multiset_test: unknown query");
     }
+}
+
+fn desc(a: i64, b: i64) -> bool {
+    return a > b;
+}
+
+fn desc_str(a: string::String, b: string::String) -> bool {
+    return compare::less<string::String>(b, a);
 }
 
 fn make_key(var r: mem::Region, i: i64) -> string::String {
@@ -360,5 +369,62 @@ test "empty multiset" {
         testing::expect_equal<i64>(0, s.count(0));
         testing::expect_equal<i64>(0, s.count_less(0));
         testing::expect(s.is_empty());
+    }
+}
+
+test "with_less multiset counts in the comparator's order" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::with_less<i64>(var r, desc);
+        for 0..30 |i| {
+            s.insert(var r, (i * 7) % 10 - 5);
+        }
+        testing::expect_equal<i64>(30, s.len());
+        for 0..10 |i| {
+            testing::expect_equal<i64>(3, s.count(i - 5));
+            testing::expect_equal<i64>(3 * (9 - i), s.count_less(i - 5));
+        }
+        for 0..30 |k| {
+            expect_query(s, "kth", k, true, 4 - k / 3);
+        }
+        testing::expect_equal<i64>(3, s.remove_all(-1));
+        testing::expect(!s.contains(-1));
+        testing::expect_equal<i64>(0, s.count(-1));
+        testing::expect_equal<i64>(27, s.len());
+        testing::expect_equal<i64>(12, s.count_less(0));
+        expect_query(s, "lower_bound", -1, true, -2);
+        s.deinit(var r);
+    }
+}
+
+test "with_less multiset of Strings counts descending" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::with_less<string::String>(var r, desc_str);
+        for 0..40 |i| {
+            let name = make_key(var r, i % 10);
+            s.insert(var r, move name);
+        }
+        for 0..10 |i| {
+            let name = make_key(var r, i);
+            testing::expect_equal<i64>(4, s.count(name));
+        }
+        let nine = make_key(var r, 9);
+        testing::expect_equal<i64>(0, s.count_less(nine));
+        let three = make_key(var r, 3);
+        testing::expect_equal<i64>(24, s.count_less(three));
+        let five = make_key(var r, 5);
+        testing::expect_equal<i64>(4, s.remove_all(five));
+        let five2 = make_key(var r, 5);
+        testing::expect(!s.contains(five2));
+        testing::expect_equal<i64>(36, s.len());
+        for 0..36 |k| {
+            var d = 9 - k / 4;
+            if d <= 5 {
+                d = 9 - (k + 4) / 4;
+            }
+            let want = make_key(var r, d);
+            let wb = want.as_bytes();
+            testing::expect(kth_is(s, k, wb));
+        }
+        s.deinit(var r);
     }
 }
