@@ -1,0 +1,16 @@
+import collections::ordered_set;
+import std::mem;
+import std::string;
+
+pub struct Name {
+    pub text: string::String,
+    id: i64,
+}
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var s = ordered_set::new<Name>(var r);
+        let a = string::from_bytes(var r, "a");
+        print(s.insert(var r, Name { text: move a, id: 1 }));
+    }
+}

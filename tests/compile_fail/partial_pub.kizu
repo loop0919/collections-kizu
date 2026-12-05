@@ -1,0 +1,15 @@
+import collections::hash_set;
+import std::mem;
+
+pub struct E {
+    pub w: i64,
+    to: i64,
+}
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var s = hash_set::new<E>(var r);
+        print(s.insert(var r, E { w: 1, to: 2 }));
+        print(s.insert(var r, E { w: 1, to: 3 }));
+    }
+}

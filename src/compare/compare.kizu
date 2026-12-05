@@ -1,5 +1,29 @@
+import std::array;
 import std::mem;
 import std::string;
+
+error Unbuilt {
+    Never,
+}
+
+fn never_field<T, f: Field>(unused: Allocator) -> Unbuilt!std::meta::field_type<T, f> {
+    let _ = unused;
+    return Unbuilt::Never;
+}
+
+fn build_from_pub_fields<T>() -> Unbuilt!T {
+    let a = mem::page_allocator();
+    return std::meta::construct<T, never_field>(a);
+}
+
+fn every_field_needs_pub<T>() -> void {
+    region r(mem::page_backing()) {
+        var keep = array::new<T>(var r);
+        if build_from_pub_fields<T>() |v| {
+            keep.push(var r, move v);
+        } else |_| {}
+    }
+}
 
 fn mix(value: u64) -> u64 {
     var z = value + cast<u64>(-7046029254386353131);
@@ -10,6 +34,7 @@ fn mix(value: u64) -> u64 {
 
 /// 整数、`string::String`、`pub` フィールドだけの構造体を、この順序で比べる。
 /// 整数は `<`、String はバイト列の辞書順、構造体はフィールドの宣言順の辞書順である。
+/// `pub` のないフィールドを持つ構造体は、`missing field` のコンパイルエラーになる。
 pub fn less<T>(a: T, b: T) -> bool {
     comptime if T == type<string::String> {
         let x = a.as_bytes();
@@ -17,6 +42,9 @@ pub fn less<T>(a: T, b: T) -> bool {
         return mem::compare(x, y) < 0;
     } else {
         comptime if std::meta::has_public_fields<T>() {
+            if false {
+                every_field_needs_pub<T>();
+            }
             comptime for std::meta::public_fields<T>() |f| {
                 if less<std::meta::field_type<T, f>>(std::meta::field<T, f>(a), std::meta::field<T, f>(b)) {
                     return true;
@@ -73,6 +101,9 @@ pub fn hash<T>(seed: u64, value: T) -> u64 {
         return hash_bytes(seed, x);
     } else {
         comptime if std::meta::has_public_fields<T>() {
+            if false {
+                every_field_needs_pub<T>();
+            }
             var h = seed;
             comptime for std::meta::public_fields<T>() |f| {
                 h = hash<std::meta::field_type<T, f>>(h, std::meta::field<T, f>(value));
