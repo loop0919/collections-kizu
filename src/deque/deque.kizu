@@ -1,0 +1,115 @@
+import std::array;
+import std::mem;
+
+/// 配列2本による両端キュー。`front` は逆順に持ち、`back` は順に持つ。
+pub struct Deque<T> {
+    front: array::Array<T>,
+    back: array::Array<T>,
+}
+
+/// 空の両端キューを作る。
+pub fn new<T>(var r: mem::Region) -> Deque<T> {
+    let f = array::new<T>(var r);
+    let b = array::new<T>(var r);
+    return Deque<T> { front: move f, back: move b };
+}
+
+fn shift_half<T>(var src: array::Array<T>, var dst: array::Array<T>, var r: mem::Region) -> void {
+    let n = src.len();
+    let k = (n + 1) / 2;
+    var tmp = array::new<T>(var r);
+    for 0..(n - k) |_| {
+        tmp.push(var r, move src.pop_or_panic());
+    }
+    for 0..k |_| {
+        dst.push(var r, move src.pop_or_panic());
+    }
+    for 0..(n - k) |_| {
+        src.push(var r, move tmp.pop_or_panic());
+    }
+    let alloc = mem::region_allocator(var r);
+    tmp.deinit(alloc);
+}
+
+/// 末尾に値を足す。
+fn (var self: Deque<T>) push_back(var r: mem::Region, move value: T) -> void {
+    self.back.push(var r, move value);
+}
+
+/// 先頭に値を足す。
+fn (var self: Deque<T>) push_front(var r: mem::Region, move value: T) -> void {
+    self.front.push(var r, move value);
+}
+
+/// 先頭の値を取り出す。空なら null を返す。
+fn (var self: Deque<T>) pop_front(var r: mem::Region) -> ?T {
+    if self.front.len() == 0 {
+        shift_half<T>(var self.back, var self.front, var r);
+    }
+    return self.front.pop();
+}
+
+/// 末尾の値を取り出す。空なら null を返す。
+fn (var self: Deque<T>) pop_back(var r: mem::Region) -> ?T {
+    if self.back.len() == 0 {
+        shift_half<T>(var self.front, var self.back, var r);
+    }
+    return self.back.pop();
+}
+
+/// 先頭の値を借用で返す。空なら null を返す。
+fn (self: Deque<T>) front() -> ?&T {
+    if self.front.len() > 0 {
+        return self.front.at(self.front.len() - 1);
+    }
+    return self.back.at(0);
+}
+
+/// 末尾の値を借用で返す。空なら null を返す。
+fn (self: Deque<T>) back() -> ?&T {
+    if self.back.len() > 0 {
+        return self.back.at(self.back.len() - 1);
+    }
+    return self.front.at(0);
+}
+
+/// 先頭から数えて `index` 番目（0 が先頭）の値を借用で返す。範囲外なら null を返す。
+fn (self: Deque<T>) at(index: i64) -> ?&T {
+    if index < 0 {
+        return null;
+    }
+    let nf = self.front.len();
+    if index < nf {
+        return self.front.at(nf - 1 - index);
+    }
+    return self.back.at(index - nf);
+}
+
+/// `index` 番目の値を書き換え可能な借用で返す。範囲外なら null を返す。
+fn (var self: Deque<T>) at_mut(index: i64) -> ?&var T {
+    let nf = self.front.len();
+    if index < 0 {
+        return null;
+    }
+    if index < nf {
+        return self.front.at_mut(nf - 1 - index);
+    }
+    return self.back.at_mut(index - nf);
+}
+
+/// 入っている値の数を返す。
+fn (self: Deque<T>) len() -> i64 {
+    return self.front.len() + self.back.len();
+}
+
+/// 空かどうかを返す。
+fn (self: Deque<T>) is_empty() -> bool {
+    return self.len() == 0;
+}
+
+/// 両端キューを閉じ、残った値を解放する。
+fn (move self: Deque<T>) deinit(var r: mem::Region) -> void {
+    let alloc = mem::region_allocator(var r);
+    self.front.deinit(alloc);
+    self.back.deinit(alloc);
+}

@@ -1,0 +1,258 @@
+import collections::deque;
+import std::mem;
+import std::rand;
+import std::string;
+import std::testing;
+
+fn has_value(x: ?i64) -> bool {
+    if x |_| {
+        return true;
+    }
+    return false;
+}
+
+fn has_ref(d: deque::Deque<i64>, index: i64) -> bool {
+    if d.at(index) |_| {
+        return true;
+    }
+    return false;
+}
+
+fn has_end(d: deque::Deque<i64>) -> bool {
+    if d.front() |_| {
+        return true;
+    }
+    if d.back() |_| {
+        return true;
+    }
+    return false;
+}
+
+fn expect_at(d: deque::Deque<i64>, index: i64, want: i64) -> void {
+    if d.at(index) |v| {
+        testing::expect_equal<i64>(want, v);
+    } else {
+        testing::expect(false);
+    }
+}
+
+fn expect_pop_front(var d: deque::Deque<i64>, var r: mem::Region, want: i64) -> void {
+    if d.pop_front(var r) |v| {
+        testing::expect_equal<i64>(want, v);
+    } else {
+        testing::expect(false);
+    }
+}
+
+fn expect_pop_back(var d: deque::Deque<i64>, var r: mem::Region, want: i64) -> void {
+    if d.pop_back(var r) |v| {
+        testing::expect_equal<i64>(want, v);
+    } else {
+        testing::expect(false);
+    }
+}
+
+fn expect_front_string(d: deque::Deque<string::String>, want: []u8) -> void {
+    if d.front() |s| {
+        let bytes = s.as_bytes();
+        testing::expect_equal<i64>(0, mem::compare(bytes, want));
+    } else {
+        testing::expect(false);
+    }
+}
+
+fn expect_pop_front_string(var d: deque::Deque<string::String>, var r: mem::Region, want: []u8) -> void {
+    if d.pop_front(var r) |s| {
+        let bytes = s.as_bytes();
+        testing::expect_equal<i64>(0, mem::compare(bytes, want));
+    } else {
+        testing::expect(false);
+    }
+}
+
+fn expect_pop_back_string(var d: deque::Deque<string::String>, var r: mem::Region, want: []u8) -> void {
+    if d.pop_back(var r) |s| {
+        let bytes = s.as_bytes();
+        testing::expect_equal<i64>(0, mem::compare(bytes, want));
+    } else {
+        testing::expect(false);
+    }
+}
+
+test "deque works as a queue" {
+    region r(mem::page_backing()) {
+        var d = deque::new<i64>(var r);
+        for 1..6 |i| {
+            d.push_back(var r, i);
+        }
+        for 1..6 |i| {
+            expect_pop_front(var d, var r, i);
+        }
+        testing::expect(d.is_empty());
+    }
+}
+
+test "deque works from both ends" {
+    region r(mem::page_backing()) {
+        var d = deque::new<i64>(var r);
+        d.push_front(var r, 1);
+        d.push_front(var r, 2);
+        d.push_back(var r, 3);
+        expect_at(d, 0, 2);
+        expect_at(d, 1, 1);
+        expect_at(d, 2, 3);
+        expect_pop_back(var d, var r, 3);
+        expect_pop_front(var d, var r, 2);
+        expect_pop_front(var d, var r, 1);
+        testing::expect(d.is_empty());
+    }
+}
+
+test "front and back see across the halves" {
+    region r(mem::page_backing()) {
+        var d = deque::new<i64>(var r);
+        d.push_back(var r, 10);
+        d.push_back(var r, 20);
+        d.push_back(var r, 30);
+        if d.front() |v| {
+            testing::expect_equal<i64>(10, v);
+        } else {
+            testing::expect(false);
+        }
+        if d.back() |v| {
+            testing::expect_equal<i64>(30, v);
+        } else {
+            testing::expect(false);
+        }
+        d.push_front(var r, 5);
+        if d.front() |v| {
+            testing::expect_equal<i64>(5, v);
+        } else {
+            testing::expect(false);
+        }
+        expect_pop_back(var d, var r, 30);
+        expect_pop_back(var d, var r, 20);
+        expect_pop_back(var d, var r, 10);
+        if d.back() |v| {
+            testing::expect_equal<i64>(5, v);
+        } else {
+            testing::expect(false);
+        }
+    }
+}
+
+test "at_mut writes in place" {
+    region r(mem::page_backing()) {
+        var d = deque::new<i64>(var r);
+        d.push_back(var r, 1);
+        d.push_back(var r, 2);
+        d.push_front(var r, 0);
+        if d.at_mut(1) |var p| {
+            p = 99;
+        } else {
+            testing::expect(false);
+        }
+        if d.at_mut(0) |var p| {
+            p = 7;
+        } else {
+            testing::expect(false);
+        }
+        expect_at(d, 0, 7);
+        expect_at(d, 1, 99);
+        expect_at(d, 2, 2);
+    }
+}
+
+test "deque holds strings" {
+    region r(mem::page_backing()) {
+        var d = deque::new<string::String>(var r);
+        let s_b = string::from_bytes(var r, "b");
+        d.push_back(var r, move s_b);
+        let s_c = string::from_bytes(var r, "c");
+        d.push_back(var r, move s_c);
+        let s_a = string::from_bytes(var r, "a");
+        d.push_front(var r, move s_a);
+        let s_d = string::from_bytes(var r, "d");
+        d.push_back(var r, move s_d);
+        let s_z = string::from_bytes(var r, "z");
+        d.push_front(var r, move s_z);
+        testing::expect_equal<i64>(5, d.len());
+        expect_front_string(d, "z");
+        expect_pop_back_string(var d, var r, "d");
+        expect_pop_front_string(var d, var r, "z");
+        expect_pop_front_string(var d, var r, "a");
+        expect_pop_back_string(var d, var r, "c");
+        expect_pop_back_string(var d, var r, "b");
+        testing::expect(d.is_empty());
+        let s_p = string::from_bytes(var r, "p");
+        d.push_back(var r, move s_p);
+        let s_q = string::from_bytes(var r, "q");
+        d.push_back(var r, move s_q);
+        let s_r = string::from_bytes(var r, "r");
+        d.push_back(var r, move s_r);
+        expect_pop_front_string(var d, var r, "p");
+        expect_pop_back_string(var d, var r, "r");
+        expect_pop_front_string(var d, var r, "q");
+        testing::expect(d.is_empty());
+    }
+}
+
+test "empty deque" {
+    region r(mem::page_backing()) {
+        var d = deque::new<i64>(var r);
+        testing::expect(!has_value(d.pop_front(var r)));
+        testing::expect(!has_value(d.pop_back(var r)));
+        testing::expect(!has_ref(d, 0));
+        testing::expect(!has_end(d));
+        testing::expect_equal<i64>(0, d.len());
+    }
+}
+
+test "deque matches a naive array under random operations" {
+    region r(mem::page_backing()) {
+        var rng = rand::new(2);
+        var d = deque::new<i64>(var r);
+        var naive = [3001]i64{};
+        var n = 0;
+        for 0..3000 |_| {
+            let op = rng.below(4);
+            let x = rng.below(1000);
+            if op == 0 {
+                d.push_back(var r, x);
+                naive[n] = x;
+                n = n + 1;
+            } else if op == 1 {
+                d.push_front(var r, x);
+                var k = n;
+                while k > 0 {
+                    naive[k] = naive[k - 1];
+                    k = k - 1;
+                }
+                naive[0] = x;
+                n = n + 1;
+            } else if op == 2 {
+                if n == 0 {
+                    testing::expect(!has_value(d.pop_back(var r)));
+                } else {
+                    expect_pop_back(var d, var r, naive[n - 1]);
+                    n = n - 1;
+                }
+            } else {
+                if n == 0 {
+                    testing::expect(!has_value(d.pop_front(var r)));
+                } else {
+                    expect_pop_front(var d, var r, naive[0]);
+                    for 1..n |k| {
+                        naive[k - 1] = naive[k];
+                    }
+                    n = n - 1;
+                }
+            }
+            testing::expect_equal<i64>(n, d.len());
+            if n > 0 {
+                expect_at(d, 0, naive[0]);
+                expect_at(d, n - 1, naive[n - 1]);
+            }
+        }
+    }
+}
