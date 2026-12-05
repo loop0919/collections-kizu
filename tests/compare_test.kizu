@@ -1,0 +1,118 @@
+import collections::compare;
+import std::mem;
+import std::string;
+import std::testing;
+
+pub struct P {
+    pub a: i64,
+    pub b: i64,
+}
+
+pub struct Q {
+    pub p: P,
+    pub name: string::String,
+}
+
+test "less orders integers" {
+    testing::expect(compare::less<i64>(-5, 3));
+    testing::expect(!compare::less<i64>(3, 3));
+    testing::expect(compare::less<u8>(1, 2));
+    testing::expect(compare::less<i64>(-9223372036854775807 - 1, 9223372036854775807));
+}
+
+test "less orders strings by bytes" {
+    region r(mem::page_backing()) {
+        let apple = string::from_bytes(var r, "apple");
+        let apricot = string::from_bytes(var r, "apricot");
+        let ab = string::from_bytes(var r, "ab");
+        let abc = string::from_bytes(var r, "abc");
+        let b = string::from_bytes(var r, "b");
+        testing::expect(compare::less<string::String>(apple, apricot));
+        testing::expect(compare::less<string::String>(ab, abc));
+        testing::expect(!compare::less<string::String>(b, abc));
+    }
+}
+
+test "less orders structs by declared fields" {
+    testing::expect(compare::less<P>(P { a: 1, b: 9 }, P { a: 2, b: 0 }));
+    testing::expect(compare::less<P>(P { a: 2, b: 1 }, P { a: 2, b: 3 }));
+    testing::expect(!compare::less<P>(P { a: 2, b: 3 }, P { a: 2, b: 3 }));
+}
+
+test "less handles nested structs and string fields" {
+    region r(mem::page_backing()) {
+        let b = string::from_bytes(var r, "b");
+        let c = string::from_bytes(var r, "c");
+        let a = string::from_bytes(var r, "a");
+        let z = string::from_bytes(var r, "z");
+        let q1 = Q { p: P { a: 1, b: 1 }, name: move b };
+        let q2 = Q { p: P { a: 1, b: 1 }, name: move c };
+        let q3 = Q { p: P { a: 1, b: 2 }, name: move a };
+        let q4 = Q { p: P { a: 1, b: 1 }, name: move z };
+        testing::expect(compare::less<Q>(q1, q2));
+        testing::expect(!compare::less<Q>(q3, q4));
+    }
+}
+
+test "equal compares every field" {
+    testing::expect(compare::equal<P>(P { a: 1, b: 2 }, P { a: 1, b: 2 }));
+    testing::expect(!compare::equal<P>(P { a: 1, b: 2 }, P { a: 1, b: 3 }));
+    region r(mem::page_backing()) {
+        let x = string::from_bytes(var r, "x");
+        let x2 = string::from_bytes(var r, "x");
+        let y = string::from_bytes(var r, "y");
+        testing::expect(compare::equal<string::String>(x, x2));
+        testing::expect(!compare::equal<string::String>(x, y));
+        let q1 = Q { p: P { a: 1, b: 2 }, name: move x };
+        let q2 = Q { p: P { a: 1, b: 2 }, name: move x2 };
+        let q3 = Q { p: P { a: 1, b: 2 }, name: move y };
+        testing::expect(compare::equal<Q>(q1, q2));
+        testing::expect(!compare::equal<Q>(q1, q3));
+    }
+}
+
+test "hash agrees with equal" {
+    region r(mem::page_backing()) {
+        let seed = cast<u64>(12345);
+        testing::expect(compare::hash<P>(seed, P { a: 1, b: 2 }) == compare::hash<P>(seed, P { a: 1, b: 2 }));
+        testing::expect(compare::hash<P>(seed, P { a: 1, b: 2 }) != compare::hash<P>(seed, P { a: 2, b: 1 }));
+        let x = string::from_bytes(var r, "xyz");
+        let x2 = string::from_bytes(var r, "xyz");
+        testing::expect(compare::hash<string::String>(seed, x) == compare::hash<string::String>(seed, x2));
+        let q1 = Q { p: P { a: 1, b: 2 }, name: move x };
+        let q2 = Q { p: P { a: 1, b: 2 }, name: move x2 };
+        testing::expect(compare::hash<Q>(seed, q1) == compare::hash<Q>(seed, q2));
+    }
+}
+
+test "hash of a string matches hash_bytes" {
+    region r(mem::page_backing()) {
+        let s = string::from_bytes(var r, "abc");
+        let seed = cast<u64>(7);
+        testing::expect(compare::hash<string::String>(seed, s) == compare::hash_bytes(seed, "abc"));
+    }
+}
+
+test "hash mixes integers that share low bits" {
+    var seen = [1024]bool{};
+    var distinct = 0;
+    for 0..1024 |i| {
+        let h = compare::hash<i64>(cast<u64>(1), i * 1048576);
+        let low = cast<i64>(h & cast<u64>(1023));
+        if !seen[low] {
+            seen[low] = true;
+            distinct = distinct + 1;
+        }
+    }
+    testing::expect(distinct >= 512);
+}
+
+test "compare_bytes orders a string against bytes" {
+    region r(mem::page_backing()) {
+        let s = string::from_bytes(var r, "b");
+        testing::expect_equal<i64>(1, compare::compare_bytes<string::String>(s, "a"));
+        testing::expect_equal<i64>(0, compare::compare_bytes<string::String>(s, "b"));
+        testing::expect_equal<i64>(-1, compare::compare_bytes<string::String>(s, "c"));
+        testing::expect_equal<i64>(-1, compare::compare_bytes<string::String>(s, "bb"));
+    }
+}

@@ -1,0 +1,11 @@
+import collections::compare;
+
+struct NoPub {
+    a: i64,
+}
+
+fn main() -> void {
+    let x = NoPub { a: 1 };
+    let y = NoPub { a: 2 };
+    print(compare::less<NoPub>(x, y));
+}

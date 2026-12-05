@@ -1,0 +1,101 @@
+import std::mem;
+import std::string;
+
+fn mix(value: u64) -> u64 {
+    var z = value + cast<u64>(-7046029254386353131);
+    z = (z ^ (z >> 30)) * cast<u64>(-4658895280553007687);
+    z = (z ^ (z >> 27)) * cast<u64>(-7723592293110705685);
+    return z ^ (z >> 31);
+}
+
+/// 整数、`string::String`、`pub` フィールドだけの構造体を、この順序で比べる。
+/// 整数は `<`、String はバイト列の辞書順、構造体はフィールドの宣言順の辞書順である。
+pub fn less<T>(a: T, b: T) -> bool {
+    comptime if T == type<string::String> {
+        let x = a.as_bytes();
+        let y = b.as_bytes();
+        return mem::compare(x, y) < 0;
+    } else {
+        comptime if std::meta::has_public_fields<T>() {
+            comptime for std::meta::public_fields<T>() |f| {
+                if less<std::meta::field_type<T, f>>(std::meta::field<T, f>(a), std::meta::field<T, f>(b)) {
+                    return true;
+                }
+                if less<std::meta::field_type<T, f>>(std::meta::field<T, f>(b), std::meta::field<T, f>(a)) {
+                    return false;
+                }
+            }
+            return false;
+        } else {
+            comptime if T == type<i8> or T == type<i16> or T == type<i32> or T == type<i64> or T == type<u8> or T == type<u16> or T == type<u32> or T == type<u64> or T == type<isize> or T == type<usize> {
+                return a < b;
+            } else {
+                std::meta::unsupported<T>();
+                return false;
+            }
+        }
+    }
+}
+
+/// `less` が決める順序で等しいかどうかを返す。
+pub fn equal<T>(a: T, b: T) -> bool {
+    return !less<T>(a, b) and !less<T>(b, a);
+}
+
+/// バイト列を8バイトずつ読んで seed に混ぜ、最後に長さも混ぜる。
+pub fn hash_bytes(seed: u64, bytes: []u8) -> u64 {
+    let n = mem::len(bytes);
+    var h = seed;
+    var i = 0;
+    while i + 8 <= n {
+        var w = cast<u64>(0);
+        for 0..8 |k| {
+            w = w | (cast<u64>(bytes[i + k]) << cast<u64>(8 * k));
+        }
+        h = mix(h ^ w);
+        i = i + 8;
+    }
+    var w = cast<u64>(0);
+    var k = 0;
+    while i + k < n {
+        w = w | (cast<u64>(bytes[i + k]) << cast<u64>(8 * k));
+        k = k + 1;
+    }
+    h = mix(h ^ w);
+    return mix(h ^ cast<u64>(n));
+}
+
+/// `less` と同じ型を対象に、値を seed に混ぜたハッシュを返す。
+/// 構造体はフィールドを宣言順に混ぜる。
+pub fn hash<T>(seed: u64, value: T) -> u64 {
+    comptime if T == type<string::String> {
+        let x = value.as_bytes();
+        return hash_bytes(seed, x);
+    } else {
+        comptime if std::meta::has_public_fields<T>() {
+            var h = seed;
+            comptime for std::meta::public_fields<T>() |f| {
+                h = hash<std::meta::field_type<T, f>>(h, std::meta::field<T, f>(value));
+            }
+            return h;
+        } else {
+            comptime if T == type<i8> or T == type<i16> or T == type<i32> or T == type<i64> or T == type<u8> or T == type<u16> or T == type<u32> or T == type<u64> or T == type<isize> or T == type<usize> {
+                return mix(seed ^ cast<u64>(value));
+            } else {
+                std::meta::unsupported<T>();
+                return seed;
+            }
+        }
+    }
+}
+
+/// String を byte 列 `probe` と比べ、-1、0、1 のどれかを返す。T は String だけである。
+pub fn compare_bytes<T>(value: T, probe: []u8) -> i64 {
+    comptime if T == type<string::String> {
+        let x = value.as_bytes();
+        return mem::compare(x, probe);
+    } else {
+        std::meta::unsupported<T>();
+        return 0;
+    }
+}
