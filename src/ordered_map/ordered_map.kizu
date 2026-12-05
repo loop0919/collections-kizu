@@ -136,6 +136,7 @@ pub fn (var self: OrderedMap<K, V>) at_mut_or_put(var r: mem::Region, move key: 
 }
 
 /// `at_mut_or_put` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
+/// `with_less` で作った連想配列では、`put_bytes` と同じく panic する。
 pub fn (var self: OrderedMap<K, V>) at_mut_or_put_bytes(var r: mem::Region, key: []u8, move default: V) -> ?&var V {
     var i = claim_bytes<K, V>(var self, var r, key, move default);
     if i < 0 {
@@ -150,6 +151,7 @@ pub fn (var self: OrderedMap<K, V>) put_if_absent(var r: mem::Region, move key: 
 }
 
 /// `put_if_absent` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
+/// `with_less` で作った連想配列では、`put_bytes` と同じく panic する。
 pub fn (var self: OrderedMap<K, V>) put_if_absent_bytes(var r: mem::Region, key: []u8, move default: V) -> bool {
     return claim_bytes<K, V>(var self, var r, key, move default) < 0;
 }
@@ -169,6 +171,7 @@ pub fn (var self: OrderedMap<K, V>) remove(key: K) -> ?V {
 }
 
 /// `get` のバイト列版。K が String のときだけ使える。
+/// `with_less` で作った連想配列では、`put_bytes` と同じく panic する。
 pub fn (self: OrderedMap<K, V>) get_bytes(key: []u8) -> ?V {
     comptime if std::meta::is_owner<V>() {
         std::meta::unsupported<V>();
@@ -183,6 +186,7 @@ pub fn (self: OrderedMap<K, V>) get_bytes(key: []u8) -> ?V {
 }
 
 /// `at` のバイト列版。K が String のときだけ使える。
+/// `with_less` で作った連想配列では、`put_bytes` と同じく panic する。
 pub fn (self: OrderedMap<K, V>) at_bytes(key: []u8) -> ?&V {
     let i = self.tree.find_bytes(key);
     if i < 0 {
@@ -192,6 +196,7 @@ pub fn (self: OrderedMap<K, V>) at_bytes(key: []u8) -> ?&V {
 }
 
 /// `at_mut` のバイト列版。K が String のときだけ使える。
+/// `with_less` で作った連想配列では、`put_bytes` と同じく panic する。
 pub fn (var self: OrderedMap<K, V>) at_mut_bytes(key: []u8) -> ?&var V {
     let i = self.tree.find_bytes(key);
     if i < 0 {
@@ -201,11 +206,13 @@ pub fn (var self: OrderedMap<K, V>) at_mut_bytes(key: []u8) -> ?&var V {
 }
 
 /// `contains` のバイト列版。K が String のときだけ使える。
+/// `with_less` で作った連想配列では、`put_bytes` と同じく panic する。
 pub fn (self: OrderedMap<K, V>) contains_bytes(key: []u8) -> bool {
     return self.tree.find_bytes(key) >= 0;
 }
 
 /// `remove` のバイト列版。K が String のときだけ使える。
+/// `with_less` で作った連想配列では、`put_bytes` と同じく panic する。
 pub fn (var self: OrderedMap<K, V>) remove_bytes(key: []u8) -> ?V {
     let i = self.tree.find_bytes(key);
     if i < 0 {

@@ -1,5 +1,18 @@
 # collections-kizu 実装手順書
 
+## 実装中に変えたこと
+
+この手順書の本文は書いたときのままである。今のコードは、次の点で本文と違う。
+
+- 使わなかった所有権を持つ値は、`spare` 配列ではなく、密な配列の末尾（dead tail）に預ける。`collections::internal::dense` の `add`・`park`・`take`・`retire` で扱い、コンテナに `spare` フィールドはない。
+- `at_mut_or_put` は `?&var V` を返す（null は返さない）。連想配列には `put_if_absent` と `put_if_absent_bytes` もあり、`ensure` は作らなかった。
+- ライブラリの panic は `std::testing::fail` で起こす。std に公開の panic がないためである。
+- treap に `retire`、`park`、`key_at`、`count_le` を足した。
+- 補助のメソッドは、利用者が呼べないように非公開の関数にした。公開するメソッドは `pub fn (self: …)` と書く。
+- ヒープに、全要素を順に見る `item_at` を足した。
+- ヒープの速さの基準は、公式例 `06_dijkstra.kizu` の `heap_push`・`heap_pop` を写した `bench/heap_official.kizu` にした。
+- `pub` のないフィールドを持つ構造体は、`compare` がコンパイル時に `missing field` で拒む。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 競プロで手書きしているヒープ、連想配列、順序つき集合などを、Kizu v0.23.0 のライブラリ `collections` として作り、GitHub に公開する。
