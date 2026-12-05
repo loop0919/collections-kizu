@@ -125,6 +125,8 @@ pub struct State {
 
 `hash_map` と `ordered_map` の値は、型を問わない。
 
+ジェネリックな構造体（`struct Pair<A> { pub x: A, ... }`）は、v0.1.0 では要素にもキーにも入れられない。コンパイルエラー `does not support type` になる。
+
 ## 所有権を持つ値
 
 `String` や `Array` のように所有権を持つキーと値を使うときの決まり。
@@ -498,9 +500,9 @@ fn main() -> void {
 
 | 対象 | 量 | 時間 |
 | --- | --- | --- |
-| `heap`、`hash_set`、`hash_map` | 2×10^5 回の操作 | 0.07 秒以内 |
-| `ordered_set`、`ordered_multiset`、`ordered_map` | 2×10^5 回の操作 | 0.5 秒以内 |
-| `deque` | 10^6 回の操作 | 0.08 秒 |
+| `heap`、`hash_set`、`hash_map` | 2×10^5 回の追加と、2×10^5 回の混ぜた操作（計 4×10^5 回） | 0.07 秒以内 |
+| `ordered_set`、`ordered_multiset`、`ordered_map` | 2×10^5 回の追加と、2×10^5 回の混ぜた操作（計 4×10^5 回） | 0.6 秒以内 |
+| `deque` | 10^6 回の追加と、10^6 回の混ぜた操作（計 2×10^6 回） | 0.08 秒 |
 | `sorting` | 10^6 個のソートと `unique` | 0.17 秒 |
 | `bitset` | 長さ 2×10^5 で `or_shift_left` を 2000 回 | 0.03 秒 |
 
