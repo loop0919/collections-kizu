@@ -1,0 +1,9 @@
+import collections::heap;
+import std::mem;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var h = heap::new<i64>(var r);
+        h.pop_or_panic();
+    }
+}

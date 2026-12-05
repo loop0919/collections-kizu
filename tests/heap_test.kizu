@@ -1,0 +1,178 @@
+import collections::heap;
+import std::mem;
+import std::rand;
+import std::string;
+import std::testing;
+
+pub struct State {
+    pub dist: i64,
+    pub v: i64,
+}
+
+fn by_v_desc(a: State, b: State) -> bool {
+    return a.v > b.v;
+}
+
+fn has_value(x: ?i64) -> bool {
+    if x |_| {
+        return true;
+    }
+    return false;
+}
+
+fn has_top(h: heap::Heap<i64>) -> bool {
+    if h.top() |_| {
+        return true;
+    }
+    return false;
+}
+
+fn expect_pop_string(var h: heap::Heap<string::String>, want: []u8) -> void {
+    if h.pop() |s| {
+        let bytes = s.as_bytes();
+        testing::expect_equal<i64>(0, mem::compare(bytes, want));
+    } else {
+        testing::expect(false);
+    }
+}
+
+test "heap pops integers smallest first" {
+    region r(mem::page_backing()) {
+        var h = heap::new<i64>(var r);
+        let xs_x = [5]i64{ 5, 1, 4, 1, 3 };
+        for 0..5 |i_x| {
+            let x = xs_x[i_x];
+            h.push(var r, x);
+        }
+        let xs_want = [5]i64{ 1, 1, 3, 4, 5 };
+        for 0..5 |i_want| {
+            let want = xs_want[i_want];
+            if h.pop() |got| {
+                testing::expect_equal<i64>(want, got);
+            } else {
+                testing::expect(false);
+            }
+        }
+        testing::expect(!has_value(h.pop()));
+    }
+}
+
+test "new_max pops largest first" {
+    region r(mem::page_backing()) {
+        var h = heap::new_max<i64>(var r);
+        let xs_x = [5]i64{ 5, 1, 4, 1, 3 };
+        for 0..5 |i_x| {
+            let x = xs_x[i_x];
+            h.push(var r, x);
+        }
+        let xs_want = [5]i64{ 5, 4, 3, 1, 1 };
+        for 0..5 |i_want| {
+            let want = xs_want[i_want];
+            if h.pop() |got| {
+                testing::expect_equal<i64>(want, got);
+            } else {
+                testing::expect(false);
+            }
+        }
+        testing::expect(!has_value(h.pop()));
+    }
+}
+
+test "heap orders structs by declared fields" {
+    region r(mem::page_backing()) {
+        var h = heap::new<State>(var r);
+        h.push(var r, State { dist: 3, v: 1 });
+        h.push(var r, State { dist: 1, v: 9 });
+        h.push(var r, State { dist: 1, v: 2 });
+        let xs_want = [3]i64{ 2, 9, 1 };
+        for 0..3 |i_want| {
+            let want = xs_want[i_want];
+            let s = h.pop_or_panic();
+            testing::expect_equal<i64>(want, s.v);
+        }
+    }
+}
+
+test "with_less uses the given order" {
+    region r(mem::page_backing()) {
+        var h = heap::with_less<State>(var r, by_v_desc);
+        h.push(var r, State { dist: 3, v: 1 });
+        h.push(var r, State { dist: 1, v: 9 });
+        h.push(var r, State { dist: 1, v: 2 });
+        let xs_want = [3]i64{ 9, 2, 1 };
+        for 0..3 |i_want| {
+            let want = xs_want[i_want];
+            let s = h.pop_or_panic();
+            testing::expect_equal<i64>(want, s.v);
+        }
+    }
+}
+
+test "heap holds strings" {
+    region r(mem::page_backing()) {
+        var h = heap::new<string::String>(var r);
+        let s1 = string::from_bytes(var r, "pear");
+        h.push(var r, move s1);
+        let s2 = string::from_bytes(var r, "apple");
+        h.push(var r, move s2);
+        let s3 = string::from_bytes(var r, "fig");
+        h.push(var r, move s3);
+        expect_pop_string(var h, "apple");
+        expect_pop_string(var h, "fig");
+        expect_pop_string(var h, "pear");
+    }
+}
+
+test "empty heap" {
+    region r(mem::page_backing()) {
+        var h = heap::new<i64>(var r);
+        testing::expect(!has_value(h.pop()));
+        testing::expect(!has_top(h));
+        testing::expect(h.is_empty());
+        testing::expect_equal<i64>(0, h.len());
+    }
+}
+
+test "heap matches a naive array under random operations" {
+    region r(mem::page_backing()) {
+        var rng = rand::new(1);
+        var h = heap::new<i64>(var r);
+        var naive = [2000]i64{};
+        var n = 0;
+        for 0..2000 |_| {
+            if rng.below(3) == 0 {
+                if n == 0 {
+                    testing::expect(!has_value(h.pop()));
+                } else {
+                    var best = 0;
+                    for 1..n |k| {
+                        if naive[k] < naive[best] {
+                            best = k;
+                        }
+                    }
+                    let want = naive[best];
+                    naive[best] = naive[n - 1];
+                    n = n - 1;
+                    testing::expect_equal<i64>(want, h.pop_or_panic());
+                }
+            } else {
+                let x = rng.below(1000);
+                h.push(var r, x);
+                naive[n] = x;
+                n = n + 1;
+            }
+            testing::expect_equal<i64>(n, h.len());
+        }
+    }
+}
+
+test "deinit releases a heap built in a var region" {
+    var r = mem::region(mem::page_backing());
+    var h = heap::new<i64>(var r);
+    h.push(var r, 3);
+    h.push(var r, 1);
+    h.push(var r, 2);
+    testing::expect_equal<i64>(3, h.len());
+    h.deinit(var r);
+    r.deinit();
+}
