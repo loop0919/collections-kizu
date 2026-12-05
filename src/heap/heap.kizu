@@ -25,50 +25,50 @@ pub fn with_less<T>(var r: mem::Region, less: fn(T, T) -> bool) -> Heap<T> {
     return Heap<T> { items: array::new<T>(var r), less: less, max_first: false };
 }
 
-fn (self: Heap<T>) before(a: T, b: T) -> bool {
-    if self.less |f| {
+fn before<T>(h: Heap<T>, a: T, b: T) -> bool {
+    if h.less |f| {
         return f(a, b);
     }
-    if self.max_first {
+    if h.max_first {
         return compare::less<T>(b, a);
     }
     return compare::less<T>(a, b);
 }
 
-fn (self: Heap<T>) before_at(i: i64, j: i64) -> bool {
-    if self.items.at(i) |a| {
-        if self.items.at(j) |b| {
-            return self.before(a, b);
+fn before_at<T>(h: Heap<T>, i: i64, j: i64) -> bool {
+    if h.items.at(i) |a| {
+        if h.items.at(j) |b| {
+            return before<T>(h, a, b);
         }
     }
     return false;
 }
 
-fn (var self: Heap<T>) swap_items(i: i64, j: i64) -> void {
-    self.items.swap(i, j) catch testing::fail("collections::heap: swap failed");
+fn swap_items<T>(var h: Heap<T>, i: i64, j: i64) -> void {
+    h.items.swap(i, j) catch testing::fail("collections::heap: swap failed");
 }
 
 /// 値を入れる。
-fn (var self: Heap<T>) push(var r: mem::Region, move value: T) -> void {
+pub fn (var self: Heap<T>) push(var r: mem::Region, move value: T) -> void {
     self.items.push(var r, move value);
     var i = self.items.len() - 1;
     while i > 0 {
         let parent = (i - 1) / 2;
-        if !self.before_at(i, parent) {
+        if !before_at<T>(self, i, parent) {
             return;
         }
-        self.swap_items(i, parent);
+        swap_items<T>(var self, i, parent);
         i = parent;
     }
 }
 
 /// 先に出る値を取り出す。空なら null を返す。
-fn (var self: Heap<T>) pop() -> ?T {
+pub fn (var self: Heap<T>) pop() -> ?T {
     let n = self.items.len();
     if n == 0 {
         return null;
     }
-    self.swap_items(0, n - 1);
+    swap_items<T>(var self, 0, n - 1);
     let out = self.items.pop_or_panic();
     let m = n - 1;
     var i = 0;
@@ -78,20 +78,20 @@ fn (var self: Heap<T>) pop() -> ?T {
             break;
         }
         var c = l;
-        if l + 1 < m and self.before_at(l + 1, l) {
+        if l + 1 < m and before_at<T>(self, l + 1, l) {
             c = l + 1;
         }
-        if !self.before_at(c, i) {
+        if !before_at<T>(self, c, i) {
             break;
         }
-        self.swap_items(c, i);
+        swap_items<T>(var self, c, i);
         i = c;
     }
     return out;
 }
 
 /// 先に出る値を取り出す。空なら `collections::heap: pop from an empty heap` で panic する。
-fn (var self: Heap<T>) pop_or_panic() -> T {
+pub fn (var self: Heap<T>) pop_or_panic() -> T {
     if self.pop() |v| {
         return v;
     }
@@ -100,22 +100,22 @@ fn (var self: Heap<T>) pop_or_panic() -> T {
 }
 
 /// 先に出る値を借用で返す。空なら null を返す。
-fn (self: Heap<T>) top() -> ?&T {
+pub fn (self: Heap<T>) top() -> ?&T {
     return self.items.at(0);
 }
 
 /// 入っている値の数を返す。
-fn (self: Heap<T>) len() -> i64 {
+pub fn (self: Heap<T>) len() -> i64 {
     return self.items.len();
 }
 
 /// 空かどうかを返す。
-fn (self: Heap<T>) is_empty() -> bool {
+pub fn (self: Heap<T>) is_empty() -> bool {
     return self.items.len() == 0;
 }
 
 /// ヒープを閉じ、残った値を解放する。
-fn (move self: Heap<T>) deinit(var r: mem::Region) -> void {
+pub fn (move self: Heap<T>) deinit(var r: mem::Region) -> void {
     let alloc = mem::region_allocator(var r);
     self.items.deinit(alloc);
 }

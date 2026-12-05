@@ -32,17 +32,17 @@ fn shift_half<T>(var src: array::Array<T>, var dst: array::Array<T>, var r: mem:
 }
 
 /// 末尾に値を足す。
-fn (var self: Deque<T>) push_back(var r: mem::Region, move value: T) -> void {
+pub fn (var self: Deque<T>) push_back(var r: mem::Region, move value: T) -> void {
     self.back.push(var r, move value);
 }
 
 /// 先頭に値を足す。
-fn (var self: Deque<T>) push_front(var r: mem::Region, move value: T) -> void {
+pub fn (var self: Deque<T>) push_front(var r: mem::Region, move value: T) -> void {
     self.front.push(var r, move value);
 }
 
 /// 先頭の値を取り出す。空なら null を返す。
-fn (var self: Deque<T>) pop_front(var r: mem::Region) -> ?T {
+pub fn (var self: Deque<T>) pop_front(var r: mem::Region) -> ?T {
     if self.front.len() == 0 {
         shift_half<T>(var self.back, var self.front, var r);
     }
@@ -50,7 +50,7 @@ fn (var self: Deque<T>) pop_front(var r: mem::Region) -> ?T {
 }
 
 /// 末尾の値を取り出す。空なら null を返す。
-fn (var self: Deque<T>) pop_back(var r: mem::Region) -> ?T {
+pub fn (var self: Deque<T>) pop_back(var r: mem::Region) -> ?T {
     if self.back.len() == 0 {
         shift_half<T>(var self.front, var self.back, var r);
     }
@@ -58,7 +58,7 @@ fn (var self: Deque<T>) pop_back(var r: mem::Region) -> ?T {
 }
 
 /// 先頭の値を借用で返す。空なら null を返す。
-fn (self: Deque<T>) front() -> ?&T {
+pub fn (self: Deque<T>) front() -> ?&T {
     if self.front.len() > 0 {
         return self.front.at(self.front.len() - 1);
     }
@@ -66,7 +66,7 @@ fn (self: Deque<T>) front() -> ?&T {
 }
 
 /// 末尾の値を借用で返す。空なら null を返す。
-fn (self: Deque<T>) back() -> ?&T {
+pub fn (self: Deque<T>) back() -> ?&T {
     if self.back.len() > 0 {
         return self.back.at(self.back.len() - 1);
     }
@@ -74,7 +74,7 @@ fn (self: Deque<T>) back() -> ?&T {
 }
 
 /// 先頭から数えて `index` 番目（0 が先頭）の値を借用で返す。範囲外なら null を返す。
-fn (self: Deque<T>) at(index: i64) -> ?&T {
+pub fn (self: Deque<T>) at(index: i64) -> ?&T {
     if index < 0 {
         return null;
     }
@@ -86,7 +86,7 @@ fn (self: Deque<T>) at(index: i64) -> ?&T {
 }
 
 /// `index` 番目の値を書き換え可能な借用で返す。範囲外なら null を返す。
-fn (var self: Deque<T>) at_mut(index: i64) -> ?&var T {
+pub fn (var self: Deque<T>) at_mut(index: i64) -> ?&var T {
     let nf = self.front.len();
     if index < 0 {
         return null;
@@ -98,17 +98,17 @@ fn (var self: Deque<T>) at_mut(index: i64) -> ?&var T {
 }
 
 /// 入っている値の数を返す。
-fn (self: Deque<T>) len() -> i64 {
+pub fn (self: Deque<T>) len() -> i64 {
     return self.front.len() + self.back.len();
 }
 
 /// 空かどうかを返す。
-fn (self: Deque<T>) is_empty() -> bool {
+pub fn (self: Deque<T>) is_empty() -> bool {
     return self.len() == 0;
 }
 
 /// 両端キューを閉じ、残った値を解放する。
-fn (move self: Deque<T>) deinit(var r: mem::Region) -> void {
+pub fn (move self: Deque<T>) deinit(var r: mem::Region) -> void {
     let alloc = mem::region_allocator(var r);
     self.front.deinit(alloc);
     self.back.deinit(alloc);

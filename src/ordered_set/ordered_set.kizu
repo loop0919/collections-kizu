@@ -18,15 +18,15 @@ pub fn with_less<K>(var r: mem::Region, less: fn(K, K) -> bool) -> OrderedSet<K>
     return OrderedSet<K> { tree: move t };
 }
 
-fn (var self: OrderedSet<K>) take(node: i64) -> ?K {
+fn take_node<K>(var s: OrderedSet<K>, node: i64) -> ?K {
     if node < 0 {
         return null;
     }
-    return self.tree.remove(node);
+    return s.tree.remove(node);
 }
 
 /// キーを入れる。新しく入れたら真、すでにあれば偽を返し、渡されたキーは預かる。
-fn (var self: OrderedSet<K>) insert(var r: mem::Region, move key: K) -> bool {
+pub fn (var self: OrderedSet<K>) insert(var r: mem::Region, move key: K) -> bool {
     if self.tree.find(key) >= 0 {
         self.tree.park(var r, move key);
         return false;
@@ -36,87 +36,87 @@ fn (var self: OrderedSet<K>) insert(var r: mem::Region, move key: K) -> bool {
 }
 
 /// キーを取り除いて返す。なければ null を返す。
-fn (var self: OrderedSet<K>) remove(key: K) -> ?K {
-    return self.take(self.tree.find(key));
+pub fn (var self: OrderedSet<K>) remove(key: K) -> ?K {
+    return take_node<K>(var self, self.tree.find(key));
 }
 
 /// キーが入っているかどうかを返す。
-fn (self: OrderedSet<K>) contains(key: K) -> bool {
+pub fn (self: OrderedSet<K>) contains(key: K) -> bool {
     return self.tree.find(key) >= 0;
 }
 
 /// バイト列と等しい String のキーが入っているかどうかを返す。K が String のときだけ使える。
 /// `with_less` で作った集合では `collections: _bytes lookups need the default order` で panic する。
-fn (self: OrderedSet<K>) contains_bytes(key: []u8) -> bool {
+pub fn (self: OrderedSet<K>) contains_bytes(key: []u8) -> bool {
     return self.tree.find_bytes(key) >= 0;
 }
 
 /// バイト列と等しい String のキーを取り除いて返す。なければ null を返す。使える条件は `contains_bytes` と同じである。
-fn (var self: OrderedSet<K>) remove_bytes(key: []u8) -> ?K {
-    return self.take(self.tree.find_bytes(key));
+pub fn (var self: OrderedSet<K>) remove_bytes(key: []u8) -> ?K {
+    return take_node<K>(var self, self.tree.find_bytes(key));
 }
 
 /// key 以上で最初のキーを借用で返す。なければ null を返す。
-fn (self: OrderedSet<K>) lower_bound(key: K) -> ?&K {
+pub fn (self: OrderedSet<K>) lower_bound(key: K) -> ?&K {
     return self.tree.key_at(self.tree.lower_bound(key));
 }
 
 /// key より大きい最初のキーを借用で返す。なければ null を返す。
-fn (self: OrderedSet<K>) upper_bound(key: K) -> ?&K {
+pub fn (self: OrderedSet<K>) upper_bound(key: K) -> ?&K {
     return self.tree.key_at(self.tree.upper_bound(key));
 }
 
 /// key 以下で最後のキーを借用で返す。なければ null を返す。
-fn (self: OrderedSet<K>) floor(key: K) -> ?&K {
+pub fn (self: OrderedSet<K>) floor(key: K) -> ?&K {
     return self.tree.key_at(self.tree.floor(key));
 }
 
 /// key より小さい最後のキーを借用で返す。なければ null を返す。
-fn (self: OrderedSet<K>) prev(key: K) -> ?&K {
+pub fn (self: OrderedSet<K>) prev(key: K) -> ?&K {
     return self.tree.key_at(self.tree.prev(key));
 }
 
 /// 最初のキーを借用で返す。空なら null を返す。
-fn (self: OrderedSet<K>) first() -> ?&K {
+pub fn (self: OrderedSet<K>) first() -> ?&K {
     return self.tree.key_at(self.tree.first());
 }
 
 /// 最後のキーを借用で返す。空なら null を返す。
-fn (self: OrderedSet<K>) last() -> ?&K {
+pub fn (self: OrderedSet<K>) last() -> ?&K {
     return self.tree.key_at(self.tree.last());
 }
 
 /// 最初のキーを取り出す。空なら null を返す。
-fn (var self: OrderedSet<K>) pop_first() -> ?K {
-    return self.take(self.tree.first());
+pub fn (var self: OrderedSet<K>) pop_first() -> ?K {
+    return take_node<K>(var self, self.tree.first());
 }
 
 /// 最後のキーを取り出す。空なら null を返す。
-fn (var self: OrderedSet<K>) pop_last() -> ?K {
-    return self.take(self.tree.last());
+pub fn (var self: OrderedSet<K>) pop_last() -> ?K {
+    return take_node<K>(var self, self.tree.last());
 }
 
 /// 0 始まりで k 番目のキーを借用で返す。範囲外なら null を返す。
-fn (self: OrderedSet<K>) kth(k: i64) -> ?&K {
+pub fn (self: OrderedSet<K>) kth(k: i64) -> ?&K {
     return self.tree.key_at(self.tree.kth(k));
 }
 
 /// key より小さいキーの数を返す。
-fn (self: OrderedSet<K>) count_less(key: K) -> i64 {
+pub fn (self: OrderedSet<K>) count_less(key: K) -> i64 {
     return self.tree.count_less(key);
 }
 
 /// 入っているキーの数を返す。
-fn (self: OrderedSet<K>) len() -> i64 {
+pub fn (self: OrderedSet<K>) len() -> i64 {
     return self.tree.len();
 }
 
 /// 空かどうかを返す。
-fn (self: OrderedSet<K>) is_empty() -> bool {
+pub fn (self: OrderedSet<K>) is_empty() -> bool {
     return self.tree.len() == 0;
 }
 
 /// 集合を閉じ、残ったキーと預かったキーを解放する。
-fn (move self: OrderedSet<K>) deinit(var r: mem::Region) -> void {
+pub fn (move self: OrderedSet<K>) deinit(var r: mem::Region) -> void {
     self.tree.deinit(var r);
 }

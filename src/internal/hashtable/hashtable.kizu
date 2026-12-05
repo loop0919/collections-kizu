@@ -40,19 +40,19 @@ fn (self: Table<K>) home(h: u64) -> i64 {
     return cast<i64>(h & cast<u64>(self.mask()));
 }
 
-fn (self: Table<K>) len() -> i64 {
+pub fn (self: Table<K>) len() -> i64 {
     return self.live;
 }
 
-fn (self: Table<K>) hash_of(key: K) -> u64 {
+pub fn (self: Table<K>) hash_of(key: K) -> u64 {
     return compare::hash<K>(self.seed, key);
 }
 
-fn (self: Table<K>) hash_of_bytes(key: []u8) -> u64 {
+pub fn (self: Table<K>) hash_of_bytes(key: []u8) -> u64 {
     return compare::hash_bytes(self.seed, key);
 }
 
-fn (self: Table<K>) find(key: K, h: u64) -> i64 {
+pub fn (self: Table<K>) find(key: K, h: u64) -> i64 {
     var pos = self.home(h);
     while true {
         let s = self.slot(pos);
@@ -71,7 +71,7 @@ fn (self: Table<K>) find(key: K, h: u64) -> i64 {
     return -1;
 }
 
-fn (self: Table<K>) find_bytes(key: []u8, h: u64) -> i64 {
+pub fn (self: Table<K>) find_bytes(key: []u8, h: u64) -> i64 {
     var pos = self.home(h);
     while true {
         let s = self.slot(pos);
@@ -111,7 +111,7 @@ fn (var self: Table<K>) grow(var r: mem::Region) -> void {
     }
 }
 
-fn (var self: Table<K>) add(var r: mem::Region, move key: K, h: u64) -> i64 {
+pub fn (var self: Table<K>) add(var r: mem::Region, move key: K, h: u64) -> i64 {
     if (self.live + 1) * 2 > self.slots.len() {
         self.grow(var r);
     }
@@ -123,11 +123,11 @@ fn (var self: Table<K>) add(var r: mem::Region, move key: K, h: u64) -> i64 {
     return index;
 }
 
-fn (var self: Table<K>) park(var r: mem::Region, move key: K) -> void {
+pub fn (var self: Table<K>) park(var r: mem::Region, move key: K) -> void {
     dense::park<K>(var self.keys, var r, move key);
 }
 
-fn (self: Table<K>) key_at(index: i64) -> ?&K {
+pub fn (self: Table<K>) key_at(index: i64) -> ?&K {
     if index < 0 or index >= self.live {
         return null;
     }
@@ -167,21 +167,21 @@ fn (var self: Table<K>) detach(index: i64) -> void {
     self.hashes.pop();
 }
 
-fn (var self: Table<K>) take(index: i64) -> K {
+pub fn (var self: Table<K>) take(index: i64) -> K {
     self.detach(index);
     let n = self.live;
     self.live = n - 1;
     return dense::take<K>(var self.keys, index, n);
 }
 
-fn (var self: Table<K>) retire(index: i64) -> void {
+pub fn (var self: Table<K>) retire(index: i64) -> void {
     self.detach(index);
     let n = self.live;
     self.live = n - 1;
     dense::retire<K>(var self.keys, index, n);
 }
 
-fn (move self: Table<K>) deinit(var r: mem::Region) -> void {
+pub fn (move self: Table<K>) deinit(var r: mem::Region) -> void {
     let alloc = mem::region_allocator(var r);
     self.keys.deinit(alloc);
     self.hashes.deinit(alloc);

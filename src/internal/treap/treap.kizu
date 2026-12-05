@@ -44,7 +44,7 @@ fn (self: Treap<K>) before(a: K, b: K) -> bool {
     return compare::less<K>(a, b);
 }
 
-fn (self: Treap<K>) len() -> i64 {
+pub fn (self: Treap<K>) len() -> i64 {
     return self.size.len();
 }
 
@@ -58,7 +58,7 @@ fn (self: Treap<K>) key(node: i64) -> &K {
     return self.key(node);
 }
 
-fn (self: Treap<K>) key_at(node: i64) -> ?&K {
+pub fn (self: Treap<K>) key_at(node: i64) -> ?&K {
     if node < 0 or node >= self.len() {
         return null;
     }
@@ -222,7 +222,7 @@ fn (var self: Treap<K>) merge(first: i64, second: i64) -> i64 {
     return top;
 }
 
-fn (var self: Treap<K>) insert(var r: mem::Region, move key: K) -> i64 {
+pub fn (var self: Treap<K>) insert(var r: mem::Region, move key: K) -> i64 {
     let node = self.len();
     dense::add<K>(var self.keys, var r, node, move key);
     let p = self.next_prio();
@@ -249,7 +249,7 @@ fn (var self: Treap<K>) insert(var r: mem::Region, move key: K) -> i64 {
     return node;
 }
 
-fn (var self: Treap<K>) park(var r: mem::Region, move key: K) -> void {
+pub fn (var self: Treap<K>) park(var r: mem::Region, move key: K) -> void {
     dense::park<K>(var self.keys, var r, move key);
 }
 
@@ -290,19 +290,19 @@ fn (var self: Treap<K>) detach(node: i64) -> void {
     self.prio.pop();
 }
 
-fn (var self: Treap<K>) remove(node: i64) -> K {
+pub fn (var self: Treap<K>) remove(node: i64) -> K {
     let n = self.len();
     self.detach(node);
     return dense::take<K>(var self.keys, node, n);
 }
 
-fn (var self: Treap<K>) retire(node: i64) -> void {
+pub fn (var self: Treap<K>) retire(node: i64) -> void {
     let n = self.len();
     self.detach(node);
     dense::retire<K>(var self.keys, node, n);
 }
 
-fn (self: Treap<K>) lower_bound(key: K) -> i64 {
+pub fn (self: Treap<K>) lower_bound(key: K) -> i64 {
     var t = self.root;
     var found = -1;
     while t >= 0 {
@@ -316,7 +316,7 @@ fn (self: Treap<K>) lower_bound(key: K) -> i64 {
     return found;
 }
 
-fn (self: Treap<K>) upper_bound(key: K) -> i64 {
+pub fn (self: Treap<K>) upper_bound(key: K) -> i64 {
     var t = self.root;
     var found = -1;
     while t >= 0 {
@@ -330,7 +330,7 @@ fn (self: Treap<K>) upper_bound(key: K) -> i64 {
     return found;
 }
 
-fn (self: Treap<K>) floor(key: K) -> i64 {
+pub fn (self: Treap<K>) floor(key: K) -> i64 {
     var t = self.root;
     var found = -1;
     while t >= 0 {
@@ -344,7 +344,7 @@ fn (self: Treap<K>) floor(key: K) -> i64 {
     return found;
 }
 
-fn (self: Treap<K>) prev(key: K) -> i64 {
+pub fn (self: Treap<K>) prev(key: K) -> i64 {
     var t = self.root;
     var found = -1;
     while t >= 0 {
@@ -358,7 +358,7 @@ fn (self: Treap<K>) prev(key: K) -> i64 {
     return found;
 }
 
-fn (self: Treap<K>) find(key: K) -> i64 {
+pub fn (self: Treap<K>) find(key: K) -> i64 {
     let t = self.lower_bound(key);
     if t >= 0 {
         if !self.before(key, self.key(t)) {
@@ -368,7 +368,7 @@ fn (self: Treap<K>) find(key: K) -> i64 {
     return -1;
 }
 
-fn (self: Treap<K>) kth(k: i64) -> i64 {
+pub fn (self: Treap<K>) kth(k: i64) -> i64 {
     if k < 0 or k >= self.len() {
         return -1;
     }
@@ -389,7 +389,7 @@ fn (self: Treap<K>) kth(k: i64) -> i64 {
     return -1;
 }
 
-fn (self: Treap<K>) first() -> i64 {
+pub fn (self: Treap<K>) first() -> i64 {
     var t = self.root;
     if t < 0 {
         return -1;
@@ -400,7 +400,7 @@ fn (self: Treap<K>) first() -> i64 {
     return t;
 }
 
-fn (self: Treap<K>) last() -> i64 {
+pub fn (self: Treap<K>) last() -> i64 {
     var t = self.root;
     if t < 0 {
         return -1;
@@ -411,7 +411,7 @@ fn (self: Treap<K>) last() -> i64 {
     return t;
 }
 
-fn (self: Treap<K>) count_less(key: K) -> i64 {
+pub fn (self: Treap<K>) count_less(key: K) -> i64 {
     var t = self.root;
     var count = 0;
     while t >= 0 {
@@ -425,7 +425,7 @@ fn (self: Treap<K>) count_less(key: K) -> i64 {
     return count;
 }
 
-fn (self: Treap<K>) count_le(key: K) -> i64 {
+pub fn (self: Treap<K>) count_le(key: K) -> i64 {
     var t = self.root;
     var count = 0;
     while t >= 0 {
@@ -445,7 +445,7 @@ fn (self: Treap<K>) need_default_order() -> void {
     }
 }
 
-fn (self: Treap<K>) find_bytes(probe: []u8) -> i64 {
+pub fn (self: Treap<K>) find_bytes(probe: []u8) -> i64 {
     comptime if K == type<string::String> {
         self.need_default_order();
         var t = self.root;
@@ -487,15 +487,15 @@ fn (self: Treap<K>) count_bytes_below(probe: []u8, cut: i64) -> i64 {
     }
 }
 
-fn (self: Treap<K>) count_less_bytes(probe: []u8) -> i64 {
+pub fn (self: Treap<K>) count_less_bytes(probe: []u8) -> i64 {
     return self.count_bytes_below(probe, 0);
 }
 
-fn (self: Treap<K>) count_le_bytes(probe: []u8) -> i64 {
+pub fn (self: Treap<K>) count_le_bytes(probe: []u8) -> i64 {
     return self.count_bytes_below(probe, 1);
 }
 
-fn (move self: Treap<K>) deinit(var r: mem::Region) -> void {
+pub fn (move self: Treap<K>) deinit(var r: mem::Region) -> void {
     let alloc = mem::region_allocator(var r);
     self.keys.deinit(alloc);
     self.left.deinit(alloc);

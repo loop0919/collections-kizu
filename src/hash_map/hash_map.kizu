@@ -17,24 +17,24 @@ pub fn new<K, V>(var r: mem::Region) -> HashMap<K, V> {
     return HashMap<K, V> { table: move t, values: move v };
 }
 
-fn (var self: HashMap<K, V>) add_at(var r: mem::Region, move key: K, h: u64, move value: V) -> void {
-    let n = self.table.len();
-    self.table.add(var r, move key, h);
-    dense::add<V>(var self.values, var r, n, move value);
+fn add_at<K, V>(var m: HashMap<K, V>, var r: mem::Region, move key: K, h: u64, move value: V) -> void {
+    let n = m.table.len();
+    m.table.add(var r, move key, h);
+    dense::add<V>(var m.values, var r, n, move value);
 }
 
-fn (var self: HashMap<K, V>) take_at(index: i64) -> V {
-    let n = self.table.len();
-    self.table.retire(index);
-    return dense::take<V>(var self.values, index, n);
+fn take_at<K, V>(var m: HashMap<K, V>, index: i64) -> V {
+    let n = m.table.len();
+    m.table.retire(index);
+    return dense::take<V>(var m.values, index, n);
 }
 
 /// キーに値を結びつけ、前の値を返す。キーがなかったときは null を返す。
-fn (var self: HashMap<K, V>) put(var r: mem::Region, move key: K, move value: V) -> ?V {
+pub fn (var self: HashMap<K, V>) put(var r: mem::Region, move key: K, move value: V) -> ?V {
     let h = self.table.hash_of(key);
     let i = self.table.find(key, h);
     if i < 0 {
-        self.add_at(var r, move key, h, move value);
+        add_at<K, V>(var self, var r, move key, h, move value);
         return null;
     }
     self.table.park(var r, move key);
@@ -42,13 +42,13 @@ fn (var self: HashMap<K, V>) put(var r: mem::Region, move key: K, move value: V)
 }
 
 /// バイト列から作る String のキーに値を結びつけ、前の値を返す。K が String のときだけ使える。
-fn (var self: HashMap<K, V>) put_bytes(var r: mem::Region, key: []u8, move value: V) -> ?V {
+pub fn (var self: HashMap<K, V>) put_bytes(var r: mem::Region, key: []u8, move value: V) -> ?V {
     comptime if K == type<string::String> {
         let h = self.table.hash_of_bytes(key);
         let i = self.table.find_bytes(key, h);
         if i < 0 {
             let k = string::from_bytes(var r, key);
-            self.add_at(var r, move k, h, move value);
+            add_at<K, V>(var self, var r, move k, h, move value);
             return null;
         }
         return self.values.replace(i, move value);
@@ -59,7 +59,7 @@ fn (var self: HashMap<K, V>) put_bytes(var r: mem::Region, key: []u8, move value
 }
 
 /// 値のコピーを返す。なければ null を返す。V が所有権を持つ型のときはコンパイルエラーになる（`at` を使う）。
-fn (self: HashMap<K, V>) get(key: K) -> ?V {
+pub fn (self: HashMap<K, V>) get(key: K) -> ?V {
     comptime if std::meta::is_owner<V>() {
         std::meta::unsupported<V>();
         return null;
@@ -73,7 +73,7 @@ fn (self: HashMap<K, V>) get(key: K) -> ?V {
 }
 
 /// 値を借用で返す。なければ null を返す。
-fn (self: HashMap<K, V>) at(key: K) -> ?&V {
+pub fn (self: HashMap<K, V>) at(key: K) -> ?&V {
     let i = self.table.find(key, self.table.hash_of(key));
     if i < 0 {
         return null;
@@ -82,7 +82,7 @@ fn (self: HashMap<K, V>) at(key: K) -> ?&V {
 }
 
 /// 値を書き換え可能な借用で返す。なければ null を返す。
-fn (var self: HashMap<K, V>) at_mut(key: K) -> ?&var V {
+pub fn (var self: HashMap<K, V>) at_mut(key: K) -> ?&var V {
     let i = self.table.find(key, self.table.hash_of(key));
     if i < 0 {
         return null;
@@ -90,30 +90,30 @@ fn (var self: HashMap<K, V>) at_mut(key: K) -> ?&var V {
     return self.values.at_mut(i);
 }
 
-fn (var self: HashMap<K, V>) claim(var r: mem::Region, move key: K, move default: V) -> i64 {
-    let h = self.table.hash_of(key);
-    let i = self.table.find(key, h);
+fn claim<K, V>(var m: HashMap<K, V>, var r: mem::Region, move key: K, move default: V) -> i64 {
+    let h = m.table.hash_of(key);
+    let i = m.table.find(key, h);
     if i < 0 {
-        let n = self.table.len();
-        self.add_at(var r, move key, h, move default);
+        let n = m.table.len();
+        add_at<K, V>(var m, var r, move key, h, move default);
         return -n - 1;
     }
-    self.table.park(var r, move key);
-    dense::park<V>(var self.values, var r, move default);
+    m.table.park(var r, move key);
+    dense::park<V>(var m.values, var r, move default);
     return i;
 }
 
-fn (var self: HashMap<K, V>) claim_bytes(var r: mem::Region, key: []u8, move default: V) -> i64 {
+fn claim_bytes<K, V>(var m: HashMap<K, V>, var r: mem::Region, key: []u8, move default: V) -> i64 {
     comptime if K == type<string::String> {
-        let h = self.table.hash_of_bytes(key);
-        let i = self.table.find_bytes(key, h);
+        let h = m.table.hash_of_bytes(key);
+        let i = m.table.find_bytes(key, h);
         if i < 0 {
-            let n = self.table.len();
+            let n = m.table.len();
             let k = string::from_bytes(var r, key);
-            self.add_at(var r, move k, h, move default);
+            add_at<K, V>(var m, var r, move k, h, move default);
             return -n - 1;
         }
-        dense::park<V>(var self.values, var r, move default);
+        dense::park<V>(var m.values, var r, move default);
         return i;
     } else {
         std::meta::unsupported<K>();
@@ -123,8 +123,8 @@ fn (var self: HashMap<K, V>) claim_bytes(var r: mem::Region, key: []u8, move def
 
 /// 値を書き換え可能な借用で返す。キーがなければ `default` で入れる。null は返さない。
 /// 使わなかった key と default は預かる。
-fn (var self: HashMap<K, V>) at_mut_or_put(var r: mem::Region, move key: K, move default: V) -> ?&var V {
-    var i = self.claim(var r, move key, move default);
+pub fn (var self: HashMap<K, V>) at_mut_or_put(var r: mem::Region, move key: K, move default: V) -> ?&var V {
+    var i = claim<K, V>(var self, var r, move key, move default);
     if i < 0 {
         i = -i - 1;
     }
@@ -132,8 +132,8 @@ fn (var self: HashMap<K, V>) at_mut_or_put(var r: mem::Region, move key: K, move
 }
 
 /// `at_mut_or_put` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
-fn (var self: HashMap<K, V>) at_mut_or_put_bytes(var r: mem::Region, key: []u8, move default: V) -> ?&var V {
-    var i = self.claim_bytes(var r, key, move default);
+pub fn (var self: HashMap<K, V>) at_mut_or_put_bytes(var r: mem::Region, key: []u8, move default: V) -> ?&var V {
+    var i = claim_bytes<K, V>(var self, var r, key, move default);
     if i < 0 {
         i = -i - 1;
     }
@@ -141,32 +141,32 @@ fn (var self: HashMap<K, V>) at_mut_or_put_bytes(var r: mem::Region, key: []u8, 
 }
 
 /// キーがなければ `default` で入れて真を返す。あれば key と default を預かって偽を返す。値のあとの操作に `r` が要るときはこちらを使う。
-fn (var self: HashMap<K, V>) put_if_absent(var r: mem::Region, move key: K, move default: V) -> bool {
-    return self.claim(var r, move key, move default) < 0;
+pub fn (var self: HashMap<K, V>) put_if_absent(var r: mem::Region, move key: K, move default: V) -> bool {
+    return claim<K, V>(var self, var r, move key, move default) < 0;
 }
 
 /// `put_if_absent` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
-fn (var self: HashMap<K, V>) put_if_absent_bytes(var r: mem::Region, key: []u8, move default: V) -> bool {
-    return self.claim_bytes(var r, key, move default) < 0;
+pub fn (var self: HashMap<K, V>) put_if_absent_bytes(var r: mem::Region, key: []u8, move default: V) -> bool {
+    return claim_bytes<K, V>(var self, var r, key, move default) < 0;
 }
 
 /// キーが入っているかどうかを返す。
-fn (self: HashMap<K, V>) contains(key: K) -> bool {
+pub fn (self: HashMap<K, V>) contains(key: K) -> bool {
     return self.table.find(key, self.table.hash_of(key)) >= 0;
 }
 
 /// キーと値を取り除き、値を返す。なければ null を返す。
-fn (var self: HashMap<K, V>) remove(key: K) -> ?V {
+pub fn (var self: HashMap<K, V>) remove(key: K) -> ?V {
     let i = self.table.find(key, self.table.hash_of(key));
     if i < 0 {
         return null;
     }
-    return self.take_at(i);
+    return take_at<K, V>(var self, i);
 }
 
-fn (self: HashMap<K, V>) index_of_bytes(key: []u8) -> i64 {
+fn index_of_bytes<K, V>(m: HashMap<K, V>, key: []u8) -> i64 {
     comptime if K == type<string::String> {
-        return self.table.find_bytes(key, self.table.hash_of_bytes(key));
+        return m.table.find_bytes(key, m.table.hash_of_bytes(key));
     } else {
         std::meta::unsupported<K>();
         return -1;
@@ -174,12 +174,12 @@ fn (self: HashMap<K, V>) index_of_bytes(key: []u8) -> i64 {
 }
 
 /// `get` のバイト列版。K が String のときだけ使える。
-fn (self: HashMap<K, V>) get_bytes(key: []u8) -> ?V {
+pub fn (self: HashMap<K, V>) get_bytes(key: []u8) -> ?V {
     comptime if std::meta::is_owner<V>() {
         std::meta::unsupported<V>();
         return null;
     } else {
-        let i = self.index_of_bytes(key);
+        let i = index_of_bytes<K, V>(self, key);
         if i < 0 {
             return null;
         }
@@ -188,8 +188,8 @@ fn (self: HashMap<K, V>) get_bytes(key: []u8) -> ?V {
 }
 
 /// `at` のバイト列版。K が String のときだけ使える。
-fn (self: HashMap<K, V>) at_bytes(key: []u8) -> ?&V {
-    let i = self.index_of_bytes(key);
+pub fn (self: HashMap<K, V>) at_bytes(key: []u8) -> ?&V {
+    let i = index_of_bytes<K, V>(self, key);
     if i < 0 {
         return null;
     }
@@ -197,8 +197,8 @@ fn (self: HashMap<K, V>) at_bytes(key: []u8) -> ?&V {
 }
 
 /// `at_mut` のバイト列版。K が String のときだけ使える。
-fn (var self: HashMap<K, V>) at_mut_bytes(key: []u8) -> ?&var V {
-    let i = self.index_of_bytes(key);
+pub fn (var self: HashMap<K, V>) at_mut_bytes(key: []u8) -> ?&var V {
+    let i = index_of_bytes<K, V>(self, key);
     if i < 0 {
         return null;
     }
@@ -206,26 +206,26 @@ fn (var self: HashMap<K, V>) at_mut_bytes(key: []u8) -> ?&var V {
 }
 
 /// `contains` のバイト列版。K が String のときだけ使える。
-fn (self: HashMap<K, V>) contains_bytes(key: []u8) -> bool {
-    return self.index_of_bytes(key) >= 0;
+pub fn (self: HashMap<K, V>) contains_bytes(key: []u8) -> bool {
+    return index_of_bytes<K, V>(self, key) >= 0;
 }
 
 /// `remove` のバイト列版。K が String のときだけ使える。
-fn (var self: HashMap<K, V>) remove_bytes(key: []u8) -> ?V {
-    let i = self.index_of_bytes(key);
+pub fn (var self: HashMap<K, V>) remove_bytes(key: []u8) -> ?V {
+    let i = index_of_bytes<K, V>(self, key);
     if i < 0 {
         return null;
     }
-    return self.take_at(i);
+    return take_at<K, V>(var self, i);
 }
 
 /// `index` 番目のキーを借用で返す。範囲外なら null を返す。順序は決まっておらず、削除で変わる。
-fn (self: HashMap<K, V>) key_at(index: i64) -> ?&K {
+pub fn (self: HashMap<K, V>) key_at(index: i64) -> ?&K {
     return self.table.key_at(index);
 }
 
 /// `index` 番目の値を借用で返す。`key_at` と同じ並びである。
-fn (self: HashMap<K, V>) value_at(index: i64) -> ?&V {
+pub fn (self: HashMap<K, V>) value_at(index: i64) -> ?&V {
     if index < 0 or index >= self.table.len() {
         return null;
     }
@@ -233,7 +233,7 @@ fn (self: HashMap<K, V>) value_at(index: i64) -> ?&V {
 }
 
 /// `index` 番目の値を書き換え可能な借用で返す。
-fn (var self: HashMap<K, V>) value_at_mut(index: i64) -> ?&var V {
+pub fn (var self: HashMap<K, V>) value_at_mut(index: i64) -> ?&var V {
     if index < 0 or index >= self.table.len() {
         return null;
     }
@@ -241,17 +241,17 @@ fn (var self: HashMap<K, V>) value_at_mut(index: i64) -> ?&var V {
 }
 
 /// 入っているキーの数を返す。
-fn (self: HashMap<K, V>) len() -> i64 {
+pub fn (self: HashMap<K, V>) len() -> i64 {
     return self.table.len();
 }
 
 /// 空かどうかを返す。
-fn (self: HashMap<K, V>) is_empty() -> bool {
+pub fn (self: HashMap<K, V>) is_empty() -> bool {
     return self.table.len() == 0;
 }
 
 /// 表を閉じ、残ったキーと値を解放する。
-fn (move self: HashMap<K, V>) deinit(var r: mem::Region) -> void {
+pub fn (move self: HashMap<K, V>) deinit(var r: mem::Region) -> void {
     self.table.deinit(var r);
     let alloc = mem::region_allocator(var r);
     self.values.deinit(alloc);
