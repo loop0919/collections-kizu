@@ -1,0 +1,18 @@
+import collections::ordered_set;
+import std::mem;
+import std::string;
+
+fn desc(a: string::String, b: string::String) -> bool {
+    let x = a.as_bytes();
+    let y = b.as_bytes();
+    return mem::compare(y, x) < 0;
+}
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var s = ordered_set::with_less<string::String>(var r, desc);
+        let a = string::from_bytes(var r, "a");
+        s.insert(var r, move a);
+        s.contains_bytes("a");
+    }
+}

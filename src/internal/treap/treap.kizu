@@ -1,0 +1,492 @@
+import collections::compare;
+import collections::internal::dense;
+import std::array;
+import std::mem;
+import std::string;
+import std::testing;
+
+pub struct Treap<K> {
+    keys: array::Array<K>,
+    left: array::Array<i64>,
+    right: array::Array<i64>,
+    parent: array::Array<i64>,
+    size: array::Array<i64>,
+    prio: array::Array<u64>,
+    root: i64,
+    rng: u64,
+    less: ?fn(K, K) -> bool,
+}
+
+pub fn new<K>(var r: mem::Region, less: ?fn(K, K) -> bool) -> Treap<K> {
+    let keys = array::new<K>(var r);
+    let left = array::new<i64>(var r);
+    let right = array::new<i64>(var r);
+    let parent = array::new<i64>(var r);
+    let size = array::new<i64>(var r);
+    let prio = array::new<u64>(var r);
+    return Treap<K> {
+        keys: move keys,
+        left: move left,
+        right: move right,
+        parent: move parent,
+        size: move size,
+        prio: move prio,
+        root: -1,
+        rng: cast<u64>(88172645463325252),
+        less: less,
+    };
+}
+
+fn (self: Treap<K>) before(a: K, b: K) -> bool {
+    if self.less |f| {
+        return f(a, b);
+    }
+    return compare::less<K>(a, b);
+}
+
+fn (self: Treap<K>) len() -> i64 {
+    return self.size.len();
+}
+
+fn (self: Treap<K>) key(node: i64) -> &K {
+    if node >= 0 and node < self.len() {
+        if self.keys.at(node) |k| {
+            return k;
+        }
+    }
+    testing::fail("collections::treap: node out of range");
+    return self.key(node);
+}
+
+fn (self: Treap<K>) key_at(node: i64) -> ?&K {
+    if node < 0 or node >= self.len() {
+        return null;
+    }
+    return self.keys.at(node);
+}
+
+fn (self: Treap<K>) left_of(node: i64) -> i64 {
+    return self.left.get_or_panic(node);
+}
+
+fn (self: Treap<K>) right_of(node: i64) -> i64 {
+    return self.right.get_or_panic(node);
+}
+
+fn (self: Treap<K>) parent_of(node: i64) -> i64 {
+    return self.parent.get_or_panic(node);
+}
+
+fn (self: Treap<K>) size_of(node: i64) -> i64 {
+    if node < 0 {
+        return 0;
+    }
+    return self.size.get_or_panic(node);
+}
+
+fn (self: Treap<K>) prio_of(node: i64) -> u64 {
+    return self.prio.get_or_panic(node);
+}
+
+fn (var self: Treap<K>) set_left(node: i64, child: i64) -> void {
+    self.left.set(node, child) catch testing::fail("collections::treap: node out of range");
+}
+
+fn (var self: Treap<K>) set_right(node: i64, child: i64) -> void {
+    self.right.set(node, child) catch testing::fail("collections::treap: node out of range");
+}
+
+fn (var self: Treap<K>) set_parent(node: i64, up: i64) -> void {
+    self.parent.set(node, up) catch testing::fail("collections::treap: node out of range");
+}
+
+fn (var self: Treap<K>) set_size(node: i64, n: i64) -> void {
+    self.size.set(node, n) catch testing::fail("collections::treap: node out of range");
+}
+
+fn (var self: Treap<K>) set_prio(node: i64, p: u64) -> void {
+    self.prio.set(node, p) catch testing::fail("collections::treap: node out of range");
+}
+
+fn (var self: Treap<K>) resize(node: i64) -> void {
+    let n = 1 + self.size_of(self.left_of(node)) + self.size_of(self.right_of(node));
+    self.set_size(node, n);
+}
+
+fn (var self: Treap<K>) put_child(up: i64, on_left: bool, child: i64) -> void {
+    if up < 0 {
+        self.root = child;
+    } else if on_left {
+        self.set_left(up, child);
+    } else {
+        self.set_right(up, child);
+    }
+    if child >= 0 {
+        self.set_parent(child, up);
+    }
+}
+
+fn (var self: Treap<K>) replace_child(up: i64, old: i64, child: i64) -> void {
+    var on_left = false;
+    if up >= 0 {
+        on_left = self.left_of(up) == old;
+    }
+    self.put_child(up, on_left, child);
+}
+
+fn (var self: Treap<K>) next_prio() -> u64 {
+    var x = self.rng;
+    x = x ^ (x << 13);
+    x = x ^ (x >> 7);
+    x = x ^ (x << 17);
+    self.rng = x;
+    return x;
+}
+
+fn (self: Treap<K>) node_before(a: i64, b: i64) -> bool {
+    return self.before(self.key(a), self.key(b));
+}
+
+fn (var self: Treap<K>) split_into(node: i64, top: i64) -> void {
+    var t = top;
+    var lo = node;
+    var lo_left = true;
+    var hi = node;
+    var hi_left = false;
+    while t >= 0 {
+        if self.node_before(node, t) {
+            self.put_child(hi, hi_left, t);
+            hi = t;
+            hi_left = true;
+            t = self.left_of(t);
+        } else {
+            self.put_child(lo, lo_left, t);
+            lo = t;
+            lo_left = false;
+            t = self.right_of(t);
+        }
+    }
+    self.put_child(lo, lo_left, -1);
+    self.put_child(hi, hi_left, -1);
+    while lo != node {
+        self.resize(lo);
+        lo = self.parent_of(lo);
+    }
+    while hi != node {
+        self.resize(hi);
+        hi = self.parent_of(hi);
+    }
+    self.resize(node);
+}
+
+fn (var self: Treap<K>) merge(first: i64, second: i64) -> i64 {
+    if first < 0 {
+        return second;
+    }
+    if second < 0 {
+        return first;
+    }
+    var a = first;
+    var b = second;
+    var top = -1;
+    var hook = -1;
+    var hook_left = false;
+    while a >= 0 and b >= 0 {
+        let both = self.size_of(a) + self.size_of(b);
+        var x = b;
+        var go_left = true;
+        if self.prio_of(a) > self.prio_of(b) {
+            x = a;
+            go_left = false;
+        }
+        self.set_size(x, both);
+        if hook < 0 {
+            top = x;
+            self.set_parent(x, -1);
+        } else {
+            self.put_child(hook, hook_left, x);
+        }
+        hook = x;
+        hook_left = go_left;
+        if go_left {
+            b = self.left_of(b);
+        } else {
+            a = self.right_of(a);
+        }
+    }
+    var rest = a;
+    if rest < 0 {
+        rest = b;
+    }
+    self.put_child(hook, hook_left, rest);
+    return top;
+}
+
+fn (var self: Treap<K>) insert(var r: mem::Region, move key: K) -> i64 {
+    let node = self.len();
+    dense::add<K>(var self.keys, var r, node, move key);
+    let p = self.next_prio();
+    self.left.push(var r, -1);
+    self.right.push(var r, -1);
+    self.parent.push(var r, -1);
+    self.size.push(var r, 1);
+    self.prio.push(var r, p);
+    var up = -1;
+    var on_left = false;
+    var t = self.root;
+    while t >= 0 and self.prio_of(t) >= p {
+        self.set_size(t, self.size_of(t) + 1);
+        up = t;
+        on_left = self.node_before(node, t);
+        if on_left {
+            t = self.left_of(t);
+        } else {
+            t = self.right_of(t);
+        }
+    }
+    self.split_into(node, t);
+    self.put_child(up, on_left, node);
+    return node;
+}
+
+fn (var self: Treap<K>) park(var r: mem::Region, move key: K) -> void {
+    dense::park<K>(var self.keys, var r, move key);
+}
+
+fn (var self: Treap<K>) detach(node: i64) -> void {
+    let up = self.parent_of(node);
+    let l = self.left_of(node);
+    let rt = self.right_of(node);
+    let m = self.merge(l, rt);
+    self.replace_child(up, node, m);
+    var x = up;
+    while x >= 0 {
+        self.set_size(x, self.size_of(x) - 1);
+        x = self.parent_of(x);
+    }
+    let last = self.len() - 1;
+    if node != last {
+        let last_up = self.parent_of(last);
+        let last_left = self.left_of(last);
+        let last_right = self.right_of(last);
+        let last_size = self.size_of(last);
+        let last_prio = self.prio_of(last);
+        self.set_left(node, last_left);
+        self.set_right(node, last_right);
+        self.set_size(node, last_size);
+        self.set_prio(node, last_prio);
+        if last_left >= 0 {
+            self.set_parent(last_left, node);
+        }
+        if last_right >= 0 {
+            self.set_parent(last_right, node);
+        }
+        self.replace_child(last_up, last, node);
+    }
+    self.left.pop();
+    self.right.pop();
+    self.parent.pop();
+    self.size.pop();
+    self.prio.pop();
+}
+
+fn (var self: Treap<K>) remove(node: i64) -> K {
+    let n = self.len();
+    self.detach(node);
+    return dense::take<K>(var self.keys, node, n);
+}
+
+fn (var self: Treap<K>) retire(node: i64) -> void {
+    let n = self.len();
+    self.detach(node);
+    dense::retire<K>(var self.keys, node, n);
+}
+
+fn (self: Treap<K>) lower_bound(key: K) -> i64 {
+    var t = self.root;
+    var found = -1;
+    while t >= 0 {
+        if self.before(self.key(t), key) {
+            t = self.right_of(t);
+        } else {
+            found = t;
+            t = self.left_of(t);
+        }
+    }
+    return found;
+}
+
+fn (self: Treap<K>) upper_bound(key: K) -> i64 {
+    var t = self.root;
+    var found = -1;
+    while t >= 0 {
+        if self.before(key, self.key(t)) {
+            found = t;
+            t = self.left_of(t);
+        } else {
+            t = self.right_of(t);
+        }
+    }
+    return found;
+}
+
+fn (self: Treap<K>) floor(key: K) -> i64 {
+    var t = self.root;
+    var found = -1;
+    while t >= 0 {
+        if self.before(key, self.key(t)) {
+            t = self.left_of(t);
+        } else {
+            found = t;
+            t = self.right_of(t);
+        }
+    }
+    return found;
+}
+
+fn (self: Treap<K>) prev(key: K) -> i64 {
+    var t = self.root;
+    var found = -1;
+    while t >= 0 {
+        if self.before(self.key(t), key) {
+            found = t;
+            t = self.right_of(t);
+        } else {
+            t = self.left_of(t);
+        }
+    }
+    return found;
+}
+
+fn (self: Treap<K>) find(key: K) -> i64 {
+    let t = self.lower_bound(key);
+    if t >= 0 {
+        if !self.before(key, self.key(t)) {
+            return t;
+        }
+    }
+    return -1;
+}
+
+fn (self: Treap<K>) kth(k: i64) -> i64 {
+    if k < 0 or k >= self.len() {
+        return -1;
+    }
+    var t = self.root;
+    var rest = k;
+    while t >= 0 {
+        let l = self.left_of(t);
+        let below = self.size_of(l);
+        if rest < below {
+            t = l;
+        } else if rest == below {
+            return t;
+        } else {
+            rest = rest - below - 1;
+            t = self.right_of(t);
+        }
+    }
+    return -1;
+}
+
+fn (self: Treap<K>) first() -> i64 {
+    var t = self.root;
+    if t < 0 {
+        return -1;
+    }
+    while self.left_of(t) >= 0 {
+        t = self.left_of(t);
+    }
+    return t;
+}
+
+fn (self: Treap<K>) last() -> i64 {
+    var t = self.root;
+    if t < 0 {
+        return -1;
+    }
+    while self.right_of(t) >= 0 {
+        t = self.right_of(t);
+    }
+    return t;
+}
+
+fn (self: Treap<K>) count_less(key: K) -> i64 {
+    var t = self.root;
+    var count = 0;
+    while t >= 0 {
+        if self.before(self.key(t), key) {
+            count = count + self.size_of(self.left_of(t)) + 1;
+            t = self.right_of(t);
+        } else {
+            t = self.left_of(t);
+        }
+    }
+    return count;
+}
+
+fn (self: Treap<K>) need_default_order() -> void {
+    if self.less |_| {
+        testing::fail("collections: _bytes lookups need the default order");
+    }
+}
+
+fn (self: Treap<K>) find_bytes(probe: []u8) -> i64 {
+    comptime if K == type<string::String> {
+        self.need_default_order();
+        var t = self.root;
+        while t >= 0 {
+            let c = compare::compare_bytes<K>(self.key(t), probe);
+            if c == 0 {
+                return t;
+            }
+            if c < 0 {
+                t = self.right_of(t);
+            } else {
+                t = self.left_of(t);
+            }
+        }
+        return -1;
+    } else {
+        std::meta::unsupported<K>();
+        return -1;
+    }
+}
+
+fn (self: Treap<K>) count_bytes_below(probe: []u8, cut: i64) -> i64 {
+    comptime if K == type<string::String> {
+        self.need_default_order();
+        var t = self.root;
+        var count = 0;
+        while t >= 0 {
+            if compare::compare_bytes<K>(self.key(t), probe) < cut {
+                count = count + self.size_of(self.left_of(t)) + 1;
+                t = self.right_of(t);
+            } else {
+                t = self.left_of(t);
+            }
+        }
+        return count;
+    } else {
+        std::meta::unsupported<K>();
+        return 0;
+    }
+}
+
+pub fn (self: Treap<K>) count_less_bytes(probe: []u8) -> i64 {
+    return self.count_bytes_below(probe, 0);
+}
+
+pub fn (self: Treap<K>) count_le_bytes(probe: []u8) -> i64 {
+    return self.count_bytes_below(probe, 1);
+}
+
+fn (move self: Treap<K>) deinit(var r: mem::Region) -> void {
+    let alloc = mem::region_allocator(var r);
+    self.keys.deinit(alloc);
+    self.left.deinit(alloc);
+    self.right.deinit(alloc);
+    self.parent.deinit(alloc);
+    self.size.deinit(alloc);
+    self.prio.deinit(alloc);
+}
