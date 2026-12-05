@@ -243,3 +243,15 @@ test "bitset matches a naive array under random operations" {
         }
     }
 }
+
+test "deinit releases a bitset and its clone in a var region" {
+    var r = mem::region(mem::page_backing());
+    var b = bitset::new(var r, 100);
+    b.set(3);
+    let c = b.clone(var r);
+    testing::expect(c.test(3));
+    testing::expect_equal<i64>(1, b.count());
+    c.deinit(var r);
+    b.deinit(var r);
+    r.deinit();
+}

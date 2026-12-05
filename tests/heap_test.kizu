@@ -212,3 +212,15 @@ test "deinit releases a heap built in a var region" {
     h.deinit(var r);
     r.deinit();
 }
+
+test "deinit releases strings in a var region" {
+    var r = mem::region(mem::page_backing());
+    var h = heap::new<string::String>(var r);
+    let a = string::from_bytes(var r, "pear");
+    h.push(var r, move a);
+    let b = string::from_bytes(var r, "apple");
+    h.push(var r, move b);
+    testing::expect_equal<i64>(2, h.len());
+    h.deinit(var r);
+    r.deinit();
+}

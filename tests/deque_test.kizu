@@ -256,3 +256,15 @@ test "deque matches a naive array under random operations" {
         }
     }
 }
+
+test "deinit releases strings in a var region" {
+    var r = mem::region(mem::page_backing());
+    var q = deque::new<string::String>(var r);
+    let a = string::from_bytes(var r, "a");
+    q.push_back(var r, move a);
+    let b = string::from_bytes(var r, "b");
+    q.push_front(var r, move b);
+    testing::expect_equal<i64>(2, q.len());
+    q.deinit(var r);
+    r.deinit();
+}

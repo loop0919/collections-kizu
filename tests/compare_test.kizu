@@ -13,6 +13,54 @@ pub struct Q {
     pub name: string::String,
 }
 
+fn spread_17(mode: i64) -> i64 {
+    var seen = [1024]bool{};
+    var distinct = 0;
+    for 0..4096 |i| {
+        var b = [17]u8{};
+        for 0..17 |j| {
+            b[j] = cast<u8>(120);
+        }
+        if mode == 0 {
+            b[3] = cast<u8>(i % 256);
+            b[5] = cast<u8>(i / 256);
+        } else if mode == 1 {
+            b[11] = cast<u8>(i % 256);
+            b[13] = cast<u8>(i / 256);
+        } else {
+            b[16] = cast<u8>(i % 256);
+            b[0] = cast<u8>(i / 256);
+        }
+        let v = b.as_bytes();
+        let low = cast<i64>(compare::hash_bytes(cast<u64>(99), v) & cast<u64>(1023));
+        if !seen[low] {
+            seen[low] = true;
+            distinct = distinct + 1;
+        }
+    }
+    return distinct;
+}
+
+fn spread_9() -> i64 {
+    var seen = [1024]bool{};
+    var distinct = 0;
+    for 0..4096 |i| {
+        var b = [9]u8{};
+        for 0..9 |j| {
+            b[j] = cast<u8>(120);
+        }
+        b[8] = cast<u8>(i % 256);
+        b[1] = cast<u8>(i / 256);
+        let v = b.as_bytes();
+        let low = cast<i64>(compare::hash_bytes(cast<u64>(99), v) & cast<u64>(1023));
+        if !seen[low] {
+            seen[low] = true;
+            distinct = distinct + 1;
+        }
+    }
+    return distinct;
+}
+
 test "less orders integers" {
     testing::expect(compare::less<i64>(-5, 3));
     testing::expect(!compare::less<i64>(3, 3));
@@ -105,6 +153,20 @@ test "hash mixes integers that share low bits" {
         }
     }
     testing::expect(distinct >= 512);
+}
+
+test "hash_bytes spreads strings of 9 bytes or more" {
+    testing::expect(spread_17(0) >= 960);
+    testing::expect(spread_17(1) >= 960);
+    testing::expect(spread_17(2) >= 960);
+    testing::expect(spread_9() >= 960);
+}
+
+test "hash separates negative and positive integers" {
+    let seed = cast<u64>(5);
+    testing::expect(compare::hash<i64>(seed, -1) != compare::hash<i64>(seed, 1));
+    testing::expect(compare::hash<i64>(seed, -9223372036854775807 - 1) != compare::hash<i64>(seed, 9223372036854775807));
+    testing::expect(compare::hash<i64>(seed, -1) != compare::hash<i64>(seed, 0));
 }
 
 test "compare_bytes orders a string against bytes" {

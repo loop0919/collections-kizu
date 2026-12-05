@@ -428,3 +428,21 @@ test "with_less multiset of Strings counts descending" {
         s.deinit(var r);
     }
 }
+
+test "deinit releases live and parked strings in a var region" {
+    var r = mem::region(mem::page_backing());
+    var s = ordered_multiset::new<string::String>(var r);
+    for 0..3 |_| {
+        let a = string::from_bytes(var r, "a");
+        s.insert(var r, move a);
+    }
+    let b = string::from_bytes(var r, "b");
+    s.insert(var r, move b);
+    region scratch(mem::page_backing()) {
+        let probe = string::from_bytes(var scratch, "a");
+        testing::expect_equal<i64>(3, s.remove_all(probe));
+    }
+    testing::expect_equal<i64>(1, s.len());
+    s.deinit(var r);
+    r.deinit();
+}

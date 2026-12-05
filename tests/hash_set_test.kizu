@@ -209,3 +209,17 @@ test "empty hash_set" {
         testing::expect(s.is_empty());
     }
 }
+
+test "deinit releases live and parked strings in a var region" {
+    var r = mem::region(mem::page_backing());
+    var s = hash_set::new<string::String>(var r);
+    let a = string::from_bytes(var r, "a");
+    testing::expect(s.insert(var r, move a));
+    let again = string::from_bytes(var r, "a");
+    testing::expect(!s.insert(var r, move again));
+    let b = string::from_bytes(var r, "b");
+    testing::expect(s.insert(var r, move b));
+    testing::expect_equal<i64>(2, s.len());
+    s.deinit(var r);
+    r.deinit();
+}

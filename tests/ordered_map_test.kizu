@@ -499,6 +499,66 @@ test "ordered_map matches a naive sorted array under random operations" {
     }
 }
 
+test "ordered_map with array values parked in the dead tail matches a naive table" {
+    region r(mem::page_backing()) {
+        var rng = rand::new(77);
+        var m = ordered_map::new<string::String, array::Array<i64>>(var r);
+        var present = [60]bool{};
+        var tag = [60]i64{};
+        for 0..20000 |step| {
+            let k = rng.below(60);
+            let op = rng.below(3);
+            if op == 0 {
+                let key = make_key(var r, k);
+                let e = array::new<i64>(var r);
+                let added = m.put_if_absent(var r, move key, move e);
+                testing::expect(added == !present[k]);
+                if added {
+                    present[k] = true;
+                    tag[k] = step;
+                    let probe = make_key(var r, k);
+                    if m.at_mut(probe) |var list| {
+                        list.push(var r, k * 100000 + step);
+                    }
+                }
+            } else if op == 1 {
+                let probe = make_key(var r, k);
+                if m.remove(probe) |v| {
+                    testing::expect(present[k]);
+                    testing::expect_equal<i64>(k * 100000 + tag[k], v.get_or_panic(0));
+                    present[k] = false;
+                } else {
+                    testing::expect(!present[k]);
+                }
+            } else {
+                let probe = make_key(var r, k);
+                if m.at(probe) |v| {
+                    testing::expect(present[k]);
+                    testing::expect_equal<i64>(k * 100000 + tag[k], v.get_or_panic(0));
+                } else {
+                    testing::expect(!present[k]);
+                }
+            }
+        }
+        var live = 0;
+        for 0..60 |k| {
+            if present[k] {
+                live = live + 1;
+            }
+        }
+        testing::expect_equal<i64>(live, m.len());
+        for 1..m.len() |i| {
+            if m.kth_key(i - 1) |a| {
+                if m.kth_key(i) |b| {
+                    let x = a.as_bytes();
+                    let y = b.as_bytes();
+                    testing::expect(mem::compare(x, y) < 0);
+                }
+            }
+        }
+    }
+}
+
 test "empty ordered_map" {
     region r(mem::page_backing()) {
         var m = ordered_map::new<i64, i64>(var r);
@@ -516,4 +576,23 @@ test "empty ordered_map" {
         testing::expect_equal<i64>(0, m.count_less(0));
         testing::expect(m.is_empty());
     }
+}
+
+test "deinit releases live and parked keys and values in a var region" {
+    var r = mem::region(mem::page_backing());
+    var m = ordered_map::new<string::String, array::Array<i64>>(var r);
+    let a = string::from_bytes(var r, "a");
+    let e1 = array::new<i64>(var r);
+    testing::expect(m.put_if_absent(var r, move a, move e1));
+    let again = string::from_bytes(var r, "a");
+    let e2 = array::new<i64>(var r);
+    testing::expect(!m.put_if_absent(var r, move again, move e2));
+    if m.at_mut_bytes("a") |var list| {
+        list.push(var r, 7);
+    }
+    let e3 = array::new<i64>(var r);
+    testing::expect(m.put_if_absent_bytes(var r, "b", move e3));
+    testing::expect_equal<i64>(2, m.len());
+    m.deinit(var r);
+    r.deinit();
 }

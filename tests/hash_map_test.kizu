@@ -317,3 +317,22 @@ test "empty hash_map" {
         testing::expect(!any);
     }
 }
+
+test "deinit releases live and parked keys and values in a var region" {
+    var r = mem::region(mem::page_backing());
+    var m = hash_map::new<string::String, array::Array<i64>>(var r);
+    let a = string::from_bytes(var r, "a");
+    let e1 = array::new<i64>(var r);
+    testing::expect(m.put_if_absent(var r, move a, move e1));
+    let again = string::from_bytes(var r, "a");
+    let e2 = array::new<i64>(var r);
+    testing::expect(!m.put_if_absent(var r, move again, move e2));
+    if m.at_mut_bytes("a") |var list| {
+        list.push(var r, 7);
+    }
+    let e3 = array::new<i64>(var r);
+    testing::expect(m.put_if_absent_bytes(var r, "b", move e3));
+    testing::expect_equal<i64>(2, m.len());
+    m.deinit(var r);
+    r.deinit();
+}
