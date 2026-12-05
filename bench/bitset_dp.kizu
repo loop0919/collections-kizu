@@ -1,0 +1,15 @@
+import collections::bitset;
+import std::mem;
+import std::rand;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var rng = rand::new(12345);
+        var b = bitset::new(var r, 200000);
+        b.set(0);
+        for 0..2000 |_| {
+            b.or_shift_left(1 + rng.below(1000));
+        }
+        print(b.count());
+    }
+}

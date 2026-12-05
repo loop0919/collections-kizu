@@ -1,0 +1,31 @@
+import collections::ordered_multiset;
+import std::mem;
+import std::rand;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var rng = rand::new(12345);
+        var s = ordered_multiset::new<i64>(var r);
+        var sum = 0;
+        for 0..200000 |_| {
+            s.insert(var r, rng.below(1000000));
+        }
+        for 0..200000 |_| {
+            let op = rng.below(4);
+            if op == 0 {
+                s.insert(var r, rng.below(1000000));
+            } else if op == 1 {
+                s.remove_one(rng.below(1000000));
+            } else if op == 2 {
+                if s.lower_bound(rng.below(1000000)) |k| {
+                    sum = sum + k % 1003;
+                }
+            } else {
+                if s.kth(rng.below(s.len() + 1)) |k| {
+                    sum = sum + k % 1003;
+                }
+            }
+        }
+        print(sum + s.len());
+    }
+}

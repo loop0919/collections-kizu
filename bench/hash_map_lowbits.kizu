@@ -1,0 +1,27 @@
+import collections::hash_map;
+import std::mem;
+import std::rand;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var rng = rand::new(12345);
+        var h = hash_map::new<i64, i64>(var r);
+        var sum = 0;
+        for 0..200000 |_| {
+            h.put(var r, rng.below(1000000) * 1048576, 1);
+        }
+        for 0..200000 |_| {
+            let op = rng.below(3);
+            if op == 0 {
+                h.put(var r, rng.below(1000000) * 1048576, 1);
+            } else if op == 1 {
+                h.remove(rng.below(1000000) * 1048576);
+            } else {
+                if h.get(rng.below(1000000) * 1048576) |x| {
+                    sum = sum + x;
+                }
+            }
+        }
+        print(sum + h.len());
+    }
+}
