@@ -1,0 +1,21 @@
+import collections::sorting;
+import std::array;
+import std::mem;
+import std::rand;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var rng = rand::new(12345);
+        var a = array::new<i64>(var r);
+        for 0..1000000 |_| {
+            a.push(var r, rng.below(1000000000));
+        }
+        sorting::sort<i64>(var a);
+        sorting::unique<i64>(var a);
+        var sum = a.len();
+        for 0..200000 |_| {
+            sum = sum + sorting::lower_bound<i64>(a, rng.below(1000000000)) % 1000003;
+        }
+        print(sum);
+    }
+}

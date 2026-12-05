@@ -1,0 +1,35 @@
+import collections::deque;
+import std::mem;
+import std::rand;
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var rng = rand::new(12345);
+        var q = deque::new<i64>(var r);
+        var sum = 0;
+        for 0..1000000 |_| {
+            q.push_back(var r, rng.below(1000000000));
+        }
+        for 0..1000000 |_| {
+            let op = rng.below(5);
+            if op == 0 {
+                q.push_back(var r, rng.below(1000000000));
+            } else if op == 1 {
+                q.push_front(var r, rng.below(1000000000));
+            } else if op == 2 {
+                if q.pop_front(var r) |x| {
+                    sum = sum + x % 1000003;
+                }
+            } else if op == 3 {
+                if q.pop_back(var r) |x| {
+                    sum = sum + x % 1000003;
+                }
+            } else if q.len() > 0 {
+                if q.at(rng.below(q.len())) |x| {
+                    sum = sum + x % 1000003;
+                }
+            }
+        }
+        print(sum);
+    }
+}

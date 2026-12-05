@@ -1,0 +1,29 @@
+import collections::heap;
+import std::mem;
+import std::rand;
+
+pub struct State {
+    pub dist: i64,
+    pub v: i64,
+}
+
+fn main() -> void {
+    region r(mem::page_backing()) {
+        var rng = rand::new(12345);
+        var h = heap::new<State>(var r);
+        var sum = 0;
+        for 0..2000000 |_| {
+            h.push(var r, State { dist: rng.below(1000000), v: rng.below(1000000000) });
+        }
+        for 0..2000000 |_| {
+            if rng.below(2) == 0 {
+                h.push(var r, State { dist: rng.below(1000000), v: rng.below(1000000000) });
+            } else {
+                if h.pop() |s| {
+                    sum = sum + (s.dist + s.v) % 1000003;
+                }
+            }
+        }
+        print(sum);
+    }
+}
