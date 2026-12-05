@@ -20,12 +20,6 @@ fn expect_get(m: hash_map::HashMap<i64, i64>, key: i64, want: i64) -> void {
     }
 }
 
-fn bump(var m: hash_map::HashMap<string::String, i64>, key: []u8) -> void {
-    if m.at_mut_bytes(key) |var c| {
-        c = c + 1;
-    }
-}
-
 fn make_key(var r: mem::Region, i: i64) -> string::String {
     var name = string::new(var r);
     name.append_byte(var r, cast<u8>(107));
@@ -64,14 +58,16 @@ test "hash_map counts words with string keys" {
     region r(mem::page_backing()) {
         var m = hash_map::new<string::String, i64>(var r);
         let a1 = string::from_bytes(var r, "a");
-        let b1 = string::from_bytes(var r, "b");
         let a2 = string::from_bytes(var r, "a");
-        m.ensure(var r, move a1, 0);
-        m.ensure(var r, move b1, 0);
-        m.ensure(var r, move a2, 0);
-        bump(var m, "a");
-        bump(var m, "b");
-        bump(var m, "a");
+        if m.at_mut_or_put(var r, move a1, 0) |var c| {
+            c = c + 1;
+        }
+        if m.at_mut_or_put(var r, move a2, 0) |var c| {
+            c = c + 1;
+        }
+        if m.at_mut_or_put_bytes(var r, "b", 0) |var c| {
+            c = c + 1;
+        }
         if m.get_bytes("a") |v| {
             testing::expect_equal<i64>(2, v);
         } else {
@@ -94,21 +90,69 @@ test "hash_map counts words with string keys" {
 
 test "hash_map holds arrays as values" {
     region r(mem::page_backing()) {
-        var m = hash_map::new<i64, array::Array<i64>>(var r);
-        let empty = array::new<i64>(var r);
-        m.ensure(var r, 1, move empty);
-        if m.at_mut(1) |var list| {
-            list.push(var r, 5);
+        region pr(mem::page_backing()) {
+            var m = hash_map::new<i64, array::Array<i64>>(var r);
+            let empty = array::new<i64>(var r);
+            if m.at_mut_or_put(var r, 1, move empty) |var list| {
+                list.push(var pr, 5);
+            }
+            let empty2 = array::new<i64>(var r);
+            if m.at_mut_or_put(var r, 1, move empty2) |var again| {
+                again.push(var pr, 6);
+            }
+            if m.at(1) |a| {
+                testing::expect_equal<i64>(2, a.len());
+            } else {
+                testing::expect(false);
+            }
         }
-        let empty2 = array::new<i64>(var r);
-        m.ensure(var r, 1, move empty2);
-        if m.at_mut(1) |var again| {
-            again.push(var r, 6);
-        }
-        if m.at(1) |a| {
-            testing::expect_equal<i64>(2, a.len());
-        } else {
-            testing::expect(false);
+    }
+}
+
+test "array values stay intact after parking and removals" {
+    region r(mem::page_backing()) {
+        region pr(mem::page_backing()) {
+            var m = hash_map::new<i64, array::Array<i64>>(var r);
+            for 0..5 |k| {
+                let empty = array::new<i64>(var r);
+                if m.at_mut_or_put(var r, k, move empty) |var list| {
+                    for 0..(k + 1) |j| {
+                        list.push(var pr, k * 100 + j);
+                    }
+                }
+            }
+            let unused = array::new<i64>(var r);
+            if m.at_mut_or_put(var r, 2, move unused) |var list| {
+                testing::expect_equal<i64>(3, list.len());
+            }
+            if m.remove(1) |a| {
+                testing::expect_equal<i64>(2, a.len());
+            } else {
+                testing::expect(false);
+            }
+            if m.remove(3) |a| {
+                testing::expect_equal<i64>(4, a.len());
+            } else {
+                testing::expect(false);
+            }
+            var again = false;
+            if m.remove(1) |_| {
+                again = true;
+            }
+            testing::expect(!again);
+            testing::expect_equal<i64>(3, m.len());
+            for 0..5 |k| {
+                if k == 1 or k == 3 {
+                    testing::expect(!m.contains(k));
+                } else if m.at(k) |a| {
+                    testing::expect_equal<i64>(k + 1, a.len());
+                    for 0..(k + 1) |j| {
+                        testing::expect_equal<i64>(k * 100 + j, a.get_or_panic(j));
+                    }
+                } else {
+                    testing::expect(false);
+                }
+            }
         }
     }
 }
