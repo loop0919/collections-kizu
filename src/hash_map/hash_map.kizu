@@ -90,38 +90,64 @@ fn (var self: HashMap<K, V>) at_mut(key: K) -> ?&var V {
     return self.values.at_mut(i);
 }
 
+fn (var self: HashMap<K, V>) claim(var r: mem::Region, move key: K, move default: V) -> i64 {
+    let h = self.table.hash_of(key);
+    let i = self.table.find(key, h);
+    if i < 0 {
+        let n = self.table.len();
+        self.add_at(var r, move key, h, move default);
+        return -n - 1;
+    }
+    self.table.park(var r, move key);
+    dense::park<V>(var self.values, var r, move default);
+    return i;
+}
+
+fn (var self: HashMap<K, V>) claim_bytes(var r: mem::Region, key: []u8, move default: V) -> i64 {
+    comptime if K == type<string::String> {
+        let h = self.table.hash_of_bytes(key);
+        let i = self.table.find_bytes(key, h);
+        if i < 0 {
+            let n = self.table.len();
+            let k = string::from_bytes(var r, key);
+            self.add_at(var r, move k, h, move default);
+            return -n - 1;
+        }
+        dense::park<V>(var self.values, var r, move default);
+        return i;
+    } else {
+        std::meta::unsupported<K>();
+        return 0;
+    }
+}
+
 /// 値を書き換え可能な借用で返す。キーがなければ `default` で入れる。null は返さない。
 /// 使わなかった key と default は預かる。
 fn (var self: HashMap<K, V>) at_mut_or_put(var r: mem::Region, move key: K, move default: V) -> ?&var V {
-    let h = self.table.hash_of(key);
-    var i = self.table.find(key, h);
+    var i = self.claim(var r, move key, move default);
     if i < 0 {
-        i = self.table.len();
-        self.add_at(var r, move key, h, move default);
-    } else {
-        self.table.park(var r, move key);
-        dense::park<V>(var self.values, var r, move default);
+        i = -i - 1;
     }
     return self.values.at_mut(i);
 }
 
 /// `at_mut_or_put` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
 fn (var self: HashMap<K, V>) at_mut_or_put_bytes(var r: mem::Region, key: []u8, move default: V) -> ?&var V {
-    comptime if K == type<string::String> {
-        let h = self.table.hash_of_bytes(key);
-        var i = self.table.find_bytes(key, h);
-        if i < 0 {
-            i = self.table.len();
-            let k = string::from_bytes(var r, key);
-            self.add_at(var r, move k, h, move default);
-        } else {
-            dense::park<V>(var self.values, var r, move default);
-        }
-        return self.values.at_mut(i);
-    } else {
-        std::meta::unsupported<K>();
-        return null;
+    var i = self.claim_bytes(var r, key, move default);
+    if i < 0 {
+        i = -i - 1;
     }
+    return self.values.at_mut(i);
+}
+
+/// キーがなければ `default` で入れて真を返す。あれば key と default を預かって偽を返す。値のあとの操作に `r` が要るときはこちらを使う。
+fn (var self: HashMap<K, V>) put_if_absent(var r: mem::Region, move key: K, move default: V) -> bool {
+    return self.claim(var r, move key, move default) < 0;
+}
+
+/// `put_if_absent` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
+fn (var self: HashMap<K, V>) put_if_absent_bytes(var r: mem::Region, key: []u8, move default: V) -> bool {
+    return self.claim_bytes(var r, key, move default) < 0;
 }
 
 /// キーが入っているかどうかを返す。
