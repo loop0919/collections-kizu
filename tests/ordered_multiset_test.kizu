@@ -1,0 +1,364 @@
+import collections::ordered_multiset;
+import std::mem;
+import std::rand;
+import std::string;
+import std::testing;
+
+fn has_value(x: ?i64) -> bool {
+    if x |_| {
+        return true;
+    }
+    return false;
+}
+
+fn expect_query(s: ordered_multiset::OrderedMultiset<i64>, what: []u8, k: i64, has: bool, want: i64) -> void {
+    if mem::compare(what, "lower_bound") == 0 {
+        if s.lower_bound(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "upper_bound") == 0 {
+        if s.upper_bound(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "floor") == 0 {
+        if s.floor(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "prev") == 0 {
+        if s.prev(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "kth") == 0 {
+        if s.kth(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "first") == 0 {
+        if s.first() |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "last") == 0 {
+        if s.last() |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else {
+        testing::fail("ordered_multiset_test: unknown query");
+    }
+}
+
+fn make_key(var r: mem::Region, i: i64) -> string::String {
+    var name = string::new(var r);
+    name.append_byte(var r, cast<u8>(115));
+    name.append_byte(var r, cast<u8>(48 + i / 100));
+    name.append_byte(var r, cast<u8>(48 + (i / 10) % 10));
+    name.append_byte(var r, cast<u8>(48 + i % 10));
+    return move name;
+}
+
+fn kth_is(s: ordered_multiset::OrderedMultiset<string::String>, k: i64, want: []u8) -> bool {
+    if s.kth(k) |got| {
+        let bytes = got.as_bytes();
+        return mem::compare(bytes, want) == 0;
+    }
+    return false;
+}
+
+fn fill_small(var r: mem::Region, var s: ordered_multiset::OrderedMultiset<i64>) -> void {
+    s.insert(var r, 3);
+    s.insert(var r, 1);
+    s.insert(var r, 3);
+    s.insert(var r, 3);
+    s.insert(var r, 2);
+}
+
+test "multiset keeps duplicates" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<i64>(var r);
+        fill_small(var r, var s);
+        testing::expect_equal<i64>(5, s.len());
+        testing::expect_equal<i64>(3, s.count(3));
+        testing::expect_equal<i64>(1, s.count(1));
+        testing::expect_equal<i64>(0, s.count(9));
+        expect_query(s, "kth", 0, true, 1);
+        expect_query(s, "kth", 1, true, 2);
+        expect_query(s, "kth", 2, true, 3);
+        expect_query(s, "kth", 3, true, 3);
+        expect_query(s, "kth", 4, true, 3);
+        expect_query(s, "kth", 5, false, 0);
+        testing::expect_equal<i64>(2, s.count_less(3));
+        s.deinit(var r);
+    }
+}
+
+test "remove_one leaves the other copies" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<i64>(var r);
+        fill_small(var r, var s);
+        testing::expect(has_value(s.remove_one(3)));
+        testing::expect_equal<i64>(2, s.count(3));
+        testing::expect_equal<i64>(4, s.len());
+        testing::expect(!has_value(s.remove_one(9)));
+        testing::expect_equal<i64>(4, s.len());
+    }
+}
+
+test "remove_all removes every copy" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<i64>(var r);
+        fill_small(var r, var s);
+        testing::expect(has_value(s.remove_one(3)));
+        testing::expect_equal<i64>(2, s.remove_all(3));
+        testing::expect(!s.contains(3));
+        testing::expect_equal<i64>(2, s.len());
+        testing::expect_equal<i64>(0, s.remove_all(3));
+        expect_query(s, "kth", 0, true, 1);
+        expect_query(s, "kth", 1, true, 2);
+    }
+}
+
+test "many equal keys" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<i64>(var r);
+        for 0..20000 |_| {
+            s.insert(var r, 7);
+        }
+        testing::expect_equal<i64>(20000, s.count(7));
+        for 0..20000 |_| {
+            testing::expect(has_value(s.remove_one(7)));
+        }
+        testing::expect(s.is_empty());
+        testing::expect_equal<i64>(0, s.count(7));
+        s.deinit(var r);
+    }
+}
+
+test "multiset strings by bytes" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<string::String>(var r);
+        let a = string::from_bytes(var r, "x");
+        let b = string::from_bytes(var r, "x");
+        s.insert(var r, move a);
+        s.insert(var r, move b);
+        testing::expect_equal<i64>(2, s.count_bytes("x"));
+        testing::expect(s.contains_bytes("x"));
+        if s.remove_one_bytes("x") |got| {
+            let gb = got.as_bytes();
+            testing::expect_equal<i64>(0, mem::compare(gb, "x"));
+        } else {
+            testing::expect(false);
+        }
+        testing::expect_equal<i64>(1, s.count_bytes("x"));
+        testing::expect_equal<i64>(0, s.count_bytes("y"));
+        s.deinit(var r);
+    }
+}
+
+test "multiset strings survive removals" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<string::String>(var r);
+        for 0..300 |i| {
+            let name = make_key(var r, (i * 7) % 150);
+            s.insert(var r, move name);
+        }
+        var cnt = [150]i64{};
+        for 0..150 |i| {
+            cnt[i] = 2;
+        }
+        var rng = rand::new(9);
+        for 0..150 |_| {
+            var i = rng.below(150);
+            while cnt[i] == 0 {
+                i = rng.below(150);
+            }
+            cnt[i] = cnt[i] - 1;
+            let name = make_key(var r, i);
+            let bytes = name.as_bytes();
+            var ok = false;
+            if s.remove_one_bytes(bytes) |got| {
+                let gb = got.as_bytes();
+                ok = mem::compare(gb, bytes) == 0;
+            }
+            testing::expect(ok);
+        }
+        var left = 0;
+        for 0..150 |i| {
+            left = left + cnt[i];
+        }
+        testing::expect_equal<i64>(left, s.len());
+        var j = 0;
+        for 0..150 |i| {
+            let name = make_key(var r, i);
+            let bytes = name.as_bytes();
+            testing::expect_equal<i64>(cnt[i], s.count_bytes(bytes));
+            for 0..cnt[i] |_| {
+                testing::expect(kth_is(s, j, bytes));
+                j = j + 1;
+            }
+        }
+        var removed = 0;
+        for 0..150 |i| {
+            if i % 3 == 0 {
+                let name = make_key(var r, i);
+                testing::expect_equal<i64>(cnt[i], s.remove_all(name));
+                removed = removed + cnt[i];
+                cnt[i] = 0;
+            }
+        }
+        testing::expect_equal<i64>(left - removed, s.len());
+        j = 0;
+        for 0..150 |i| {
+            let name = make_key(var r, i);
+            let bytes = name.as_bytes();
+            testing::expect_equal<i64>(cnt[i], s.count_bytes(bytes));
+            testing::expect(s.contains_bytes(bytes) == (cnt[i] > 0));
+            for 0..cnt[i] |_| {
+                testing::expect(kth_is(s, j, bytes));
+                j = j + 1;
+            }
+        }
+        s.deinit(var r);
+    }
+}
+
+test "multiset matches a naive sorted array under random operations" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<i64>(var r);
+        var rng = rand::new(7);
+        var a = [3001]i64{};
+        var n = 0;
+        for 0..3000 |_| {
+            let k = rng.below(60) - 30;
+            let op = rng.below(11);
+            var at = 0;
+            while at < n and a[at] < k {
+                at = at + 1;
+            }
+            var ub = at;
+            while ub < n and a[ub] == k {
+                ub = ub + 1;
+            }
+            if op == 0 or op == 1 {
+                s.insert(var r, k);
+                var i = n;
+                while i > at {
+                    a[i] = a[i - 1];
+                    i = i - 1;
+                }
+                a[at] = k;
+                n = n + 1;
+            } else if op == 2 {
+                testing::expect(has_value(s.remove_one(k)) == (ub > at));
+                if ub > at {
+                    for at..n - 1 |i| {
+                        a[i] = a[i + 1];
+                    }
+                    n = n - 1;
+                }
+            } else if op == 3 {
+                testing::expect_equal<i64>(ub - at, s.remove_all(k));
+                let gap = ub - at;
+                for at..n - gap |i| {
+                    a[i] = a[i + gap];
+                }
+                n = n - gap;
+            } else if op == 4 {
+                var has = at < n;
+                var want = 0;
+                if has {
+                    want = a[at];
+                }
+                expect_query(s, "lower_bound", k, has, want);
+                testing::expect_equal<i64>(ub - at, s.count(k));
+            } else if op == 5 {
+                var has = ub < n;
+                var want = 0;
+                if has {
+                    want = a[ub];
+                }
+                expect_query(s, "upper_bound", k, has, want);
+            } else if op == 6 {
+                var has = ub > 0;
+                var want = 0;
+                if has {
+                    want = a[ub - 1];
+                }
+                expect_query(s, "floor", k, has, want);
+            } else if op == 7 {
+                var has = at > 0;
+                var want = 0;
+                if has {
+                    want = a[at - 1];
+                }
+                expect_query(s, "prev", k, has, want);
+            } else if op == 8 {
+                let i = rng.below(n + 2) - 1;
+                var has = i >= 0 and i < n;
+                var want = 0;
+                if has {
+                    want = a[i];
+                }
+                expect_query(s, "kth", i, has, want);
+            } else if op == 9 {
+                testing::expect_equal<i64>(at, s.count_less(k));
+                testing::expect(s.contains(k) == (ub > at));
+            } else {
+                if s.pop_first() |v| {
+                    testing::expect(n > 0);
+                    testing::expect_equal<i64>(a[0], v);
+                    for 0..n - 1 |i| {
+                        a[i] = a[i + 1];
+                    }
+                    n = n - 1;
+                } else {
+                    testing::expect_equal<i64>(0, n);
+                }
+            }
+            testing::expect_equal<i64>(n, s.len());
+        }
+        for 0..n |i| {
+            expect_query(s, "kth", i, true, a[i]);
+        }
+        s.deinit(var r);
+    }
+}
+
+test "empty multiset" {
+    region r(mem::page_backing()) {
+        var s = ordered_multiset::new<i64>(var r);
+        expect_query(s, "first", 0, false, 0);
+        expect_query(s, "last", 0, false, 0);
+        expect_query(s, "kth", 0, false, 0);
+        expect_query(s, "lower_bound", 0, false, 0);
+        expect_query(s, "upper_bound", 0, false, 0);
+        expect_query(s, "floor", 0, false, 0);
+        expect_query(s, "prev", 0, false, 0);
+        testing::expect(!has_value(s.pop_first()));
+        testing::expect(!has_value(s.pop_last()));
+        testing::expect(!has_value(s.remove_one(0)));
+        testing::expect_equal<i64>(0, s.remove_all(0));
+        testing::expect(!s.contains(0));
+        testing::expect_equal<i64>(0, s.count(0));
+        testing::expect_equal<i64>(0, s.count_less(0));
+        testing::expect(s.is_empty());
+    }
+}

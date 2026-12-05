@@ -1,0 +1,519 @@
+import collections::compare;
+import collections::ordered_map;
+import std::array;
+import std::mem;
+import std::rand;
+import std::string;
+import std::testing;
+
+fn has_value(x: ?i64) -> bool {
+    if x |_| {
+        return true;
+    }
+    return false;
+}
+
+fn make_key(var r: mem::Region, i: i64) -> string::String {
+    var name = string::new(var r);
+    name.append_byte(var r, cast<u8>(115));
+    name.append_byte(var r, cast<u8>(48 + i / 100));
+    name.append_byte(var r, cast<u8>(48 + (i / 10) % 10));
+    name.append_byte(var r, cast<u8>(48 + i % 10));
+    return move name;
+}
+
+fn desc_str(a: string::String, b: string::String) -> bool {
+    return compare::less<string::String>(b, a);
+}
+
+fn expect_get(m: ordered_map::OrderedMap<i64, i64>, key: i64, has: bool, want: i64) -> void {
+    if m.get(key) |v| {
+        testing::expect(has);
+        testing::expect_equal<i64>(want, v);
+    } else {
+        testing::expect(!has);
+    }
+}
+
+fn expect_query(m: ordered_map::OrderedMap<i64, i64>, what: []u8, k: i64, has: bool, want: i64) -> void {
+    if mem::compare(what, "lower_bound") == 0 {
+        if m.lower_bound(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "upper_bound") == 0 {
+        if m.upper_bound(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "floor") == 0 {
+        if m.floor(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "prev") == 0 {
+        if m.prev(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "kth_key") == 0 {
+        if m.kth_key(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "kth_value") == 0 {
+        if m.kth_value(k) |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "first_key") == 0 {
+        if m.first_key() |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else if mem::compare(what, "last_key") == 0 {
+        if m.last_key() |v| {
+            testing::expect(has);
+            testing::expect_equal<i64>(want, v);
+        } else {
+            testing::expect(!has);
+        }
+    } else {
+        testing::fail("ordered_map_test: unknown query");
+    }
+}
+
+fn value_is(m: ordered_map::OrderedMap<i64, string::String>, k: i64, want: []u8) -> bool {
+    if m.kth_value(k) |v| {
+        let bytes = v.as_bytes();
+        return mem::compare(bytes, want) == 0;
+    }
+    return false;
+}
+
+fn expect_str_entry(m: ordered_map::OrderedMap<string::String, i64>, k: i64, want_key: []u8, want_value: i64) -> void {
+    if m.kth_key(k) |key| {
+        let bytes = key.as_bytes();
+        testing::expect_equal<i64>(0, mem::compare(bytes, want_key));
+    } else {
+        testing::expect(false);
+    }
+    if m.get_bytes(want_key) |v| {
+        testing::expect_equal<i64>(want_value, v);
+    } else {
+        testing::expect(false);
+    }
+}
+
+test "ordered_map put, get and bounds" {
+    region r(mem::page_backing()) {
+        var m = ordered_map::new<i64, string::String>(var r);
+        let a = string::from_bytes(var r, "a");
+        let c = string::from_bytes(var r, "c");
+        let b = string::from_bytes(var r, "b");
+        m.put(var r, 10, move a);
+        m.put(var r, 30, move c);
+        m.put(var r, 20, move b);
+        if m.kth_key(1) |k| {
+            testing::expect_equal<i64>(20, k);
+        } else {
+            testing::expect(false);
+        }
+        testing::expect(value_is(m, 1, "b"));
+        if m.lower_bound(25) |k| {
+            testing::expect_equal<i64>(30, k);
+        } else {
+            testing::expect(false);
+        }
+        if m.floor(25) |k| {
+            testing::expect_equal<i64>(20, k);
+        } else {
+            testing::expect(false);
+        }
+        let big = string::from_bytes(var r, "B");
+        if m.put(var r, 20, move big) |old| {
+            let ob = old.as_bytes();
+            testing::expect_equal<i64>(0, mem::compare(ob, "b"));
+        } else {
+            testing::expect(false);
+        }
+        testing::expect(value_is(m, 1, "B"));
+        testing::expect_equal<i64>(3, m.len());
+        if m.remove(10) |gone| {
+            let gb = gone.as_bytes();
+            testing::expect_equal<i64>(0, mem::compare(gb, "a"));
+        } else {
+            testing::expect(false);
+        }
+        testing::expect(value_is(m, 0, "B"));
+        testing::expect(value_is(m, 1, "c"));
+        m.deinit(var r);
+    }
+}
+
+test "ordered_map at_mut_or_put and string keys" {
+    region r(mem::page_backing()) {
+        var m = ordered_map::new<string::String, i64>(var r);
+        let a1 = string::from_bytes(var r, "a");
+        let b1 = string::from_bytes(var r, "b");
+        let a2 = string::from_bytes(var r, "a");
+        if m.at_mut_or_put(var r, move a1, 0) |var c| {
+            c = c + 1;
+        }
+        if m.at_mut_or_put(var r, move b1, 0) |var c| {
+            c = c + 1;
+        }
+        if m.at_mut_or_put(var r, move a2, 0) |var c| {
+            c = c + 1;
+        }
+        if m.at_mut_or_put_bytes(var r, "a", 0) |var c| {
+            c = c + 10;
+        }
+        testing::expect(m.put_if_absent_bytes(var r, "z", 5));
+        testing::expect(!m.put_if_absent_bytes(var r, "z", 6));
+        if m.get_bytes("a") |v| {
+            testing::expect_equal<i64>(12, v);
+        } else {
+            testing::expect(false);
+        }
+        if m.get_bytes("z") |v| {
+            testing::expect_equal<i64>(5, v);
+        } else {
+            testing::expect(false);
+        }
+        if m.first_key() |k| {
+            let bytes = k.as_bytes();
+            testing::expect_equal<i64>(0, mem::compare(bytes, "a"));
+        } else {
+            testing::expect(false);
+        }
+        if m.last_key() |k| {
+            let bytes = k.as_bytes();
+            testing::expect_equal<i64>(0, mem::compare(bytes, "z"));
+        } else {
+            testing::expect(false);
+        }
+        testing::expect_equal<i64>(3, m.len());
+        m.deinit(var r);
+    }
+}
+
+test "ordered_map holds arrays as values" {
+    region r(mem::page_backing()) {
+        var m = ordered_map::new<i64, array::Array<i64>>(var r);
+        let empty = array::new<i64>(var r);
+        testing::expect(m.put_if_absent(var r, 1, move empty));
+        let empty2 = array::new<i64>(var r);
+        testing::expect(!m.put_if_absent(var r, 1, move empty2));
+        if m.at_mut(1) |var list| {
+            list.push(var r, 5);
+        }
+        if m.at_mut(1) |var list| {
+            list.push(var r, 6);
+        }
+        if m.at(1) |a| {
+            testing::expect_equal<i64>(2, a.len());
+        } else {
+            testing::expect(false);
+        }
+        let spare = array::new<i64>(var r);
+        testing::expect(!m.put_if_absent(var r, 1, move spare));
+        if m.at_mut(1) |var list| {
+            list.push(var r, 7);
+        }
+        if m.at(1) |a| {
+            testing::expect_equal<i64>(3, a.len());
+        } else {
+            testing::expect(false);
+        }
+    }
+}
+
+test "ordered_map strings survive removals" {
+    region r(mem::page_backing()) {
+        var m = ordered_map::new<string::String, i64>(var r);
+        for 0..300 |i| {
+            let name = make_key(var r, (i * 7) % 300);
+            m.put(var r, move name, ((i * 7) % 300) * 3);
+        }
+        for 0..300 |i| {
+            if i % 4 == 0 {
+                let again = make_key(var r, i);
+                testing::expect(!m.put_if_absent(var r, move again, 999));
+            } else if i % 4 == 1 {
+                let again = make_key(var r, i);
+                m.put(var r, move again, i * 3);
+            } else if i % 4 == 2 {
+                let again = make_key(var r, i);
+                let again_bytes = again.as_bytes();
+                if m.at_mut_or_put_bytes(var r, again_bytes, 999) |var v| {
+                    v = i * 3;
+                }
+            }
+        }
+        testing::expect_equal<i64>(300, m.len());
+        var rng = rand::new(10);
+        var gone = [300]bool{};
+        var removed = 0;
+        while removed < 150 {
+            let i = rng.below(300);
+            if !gone[i] {
+                gone[i] = true;
+                removed = removed + 1;
+                let name = make_key(var r, i);
+                let bytes = name.as_bytes();
+                var ok = false;
+                if removed % 2 == 0 {
+                    if m.remove_bytes(bytes) |v| {
+                        ok = v == i * 3;
+                    }
+                } else {
+                    if m.remove(name) |v| {
+                        ok = v == i * 3;
+                    }
+                }
+                testing::expect(ok);
+            }
+        }
+        testing::expect_equal<i64>(150, m.len());
+        var j = 0;
+        for 0..300 |i| {
+            let name = make_key(var r, i);
+            let bytes = name.as_bytes();
+            testing::expect(m.contains_bytes(bytes) != gone[i]);
+            if !gone[i] {
+                expect_str_entry(m, j, bytes, i * 3);
+                j = j + 1;
+            }
+        }
+        for 0..300 |i| {
+            let back = make_key(var r, 299 - i);
+            testing::expect(!has_value(m.put(var r, move back, (299 - i) * 3)) == gone[299 - i]);
+        }
+        testing::expect_equal<i64>(300, m.len());
+        for 0..300 |i| {
+            let name = make_key(var r, i);
+            let bytes = name.as_bytes();
+            expect_str_entry(m, i, bytes, i * 3);
+        }
+        m.deinit(var r);
+    }
+}
+
+test "ordered_map with_less orders String keys descending" {
+    region r(mem::page_backing()) {
+        var m = ordered_map::with_less<string::String, i64>(var r, desc_str);
+        for 0..40 |i| {
+            let name = make_key(var r, (i * 11) % 40);
+            m.put(var r, move name, (i * 11) % 40);
+        }
+        testing::expect_equal<i64>(40, m.len());
+        for 0..40 |k| {
+            if m.kth_key(k) |key| {
+                let want = make_key(var r, 39 - k);
+                let wb = want.as_bytes();
+                let bytes = key.as_bytes();
+                testing::expect_equal<i64>(0, mem::compare(bytes, wb));
+            } else {
+                testing::expect(false);
+            }
+            if m.kth_value(k) |v| {
+                testing::expect_equal<i64>(39 - k, v);
+            } else {
+                testing::expect(false);
+            }
+        }
+        let probe = make_key(var r, 20);
+        if m.remove(probe) |v| {
+            testing::expect_equal<i64>(20, v);
+        } else {
+            testing::expect(false);
+        }
+        let probe2 = make_key(var r, 20);
+        testing::expect(!m.contains(probe2));
+        testing::expect_equal<i64>(39, m.len());
+        m.deinit(var r);
+    }
+}
+
+test "ordered_map matches a naive sorted array under random operations" {
+    region r(mem::page_backing()) {
+        var m = ordered_map::new<i64, i64>(var r);
+        var rng = rand::new(8);
+        var ks = [301]i64{};
+        var vs = [301]i64{};
+        var n = 0;
+        for 0..3000 |step| {
+            let k = rng.below(200) - 100;
+            let op = rng.below(13);
+            var at = 0;
+            while at < n and ks[at] < k {
+                at = at + 1;
+            }
+            var found = false;
+            if at < n {
+                found = ks[at] == k;
+            }
+            var ub = at;
+            if found {
+                ub = at + 1;
+            }
+            if op == 0 or op == 1 {
+                let old = m.put(var r, k, step);
+                testing::expect(has_value(old) == found);
+                if old |o| {
+                    testing::expect_equal<i64>(vs[at], o);
+                }
+                if found {
+                    vs[at] = step;
+                } else {
+                    var i = n;
+                    while i > at {
+                        ks[i] = ks[i - 1];
+                        vs[i] = vs[i - 1];
+                        i = i - 1;
+                    }
+                    ks[at] = k;
+                    vs[at] = step;
+                    n = n + 1;
+                }
+            } else if op == 2 {
+                let old = m.remove(k);
+                testing::expect(has_value(old) == found);
+                if old |o| {
+                    testing::expect_equal<i64>(vs[at], o);
+                }
+                if found {
+                    for at..n - 1 |i| {
+                        ks[i] = ks[i + 1];
+                        vs[i] = vs[i + 1];
+                    }
+                    n = n - 1;
+                }
+            } else if op == 3 {
+                expect_get(m, k, found, vs[at]);
+                testing::expect(m.contains(k) == found);
+            } else if op == 4 {
+                if m.at_mut_or_put(var r, k, step) |var v| {
+                    v = v + 1;
+                }
+                if found {
+                    vs[at] = vs[at] + 1;
+                } else {
+                    var i = n;
+                    while i > at {
+                        ks[i] = ks[i - 1];
+                        vs[i] = vs[i - 1];
+                        i = i - 1;
+                    }
+                    ks[at] = k;
+                    vs[at] = step + 1;
+                    n = n + 1;
+                }
+            } else if op == 5 {
+                var has = at < n;
+                var want = 0;
+                if has {
+                    want = ks[at];
+                }
+                expect_query(m, "lower_bound", k, has, want);
+            } else if op == 6 {
+                var has = ub < n;
+                var want = 0;
+                if has {
+                    want = ks[ub];
+                }
+                expect_query(m, "upper_bound", k, has, want);
+            } else if op == 7 {
+                var has = ub > 0;
+                var want = 0;
+                if has {
+                    want = ks[ub - 1];
+                }
+                expect_query(m, "floor", k, has, want);
+            } else if op == 8 {
+                var has = at > 0;
+                var want = 0;
+                if has {
+                    want = ks[at - 1];
+                }
+                expect_query(m, "prev", k, has, want);
+            } else if op == 9 {
+                let i = rng.below(n + 2) - 1;
+                var has = i >= 0 and i < n;
+                var wk = 0;
+                var wv = 0;
+                if has {
+                    wk = ks[i];
+                    wv = vs[i];
+                }
+                expect_query(m, "kth_key", i, has, wk);
+                expect_query(m, "kth_value", i, has, wv);
+            } else if op == 10 {
+                testing::expect_equal<i64>(at, m.count_less(k));
+            } else if op == 11 {
+                testing::expect(m.put_if_absent(var r, k, step) == !found);
+                if !found {
+                    var i = n;
+                    while i > at {
+                        ks[i] = ks[i - 1];
+                        vs[i] = vs[i - 1];
+                        i = i - 1;
+                    }
+                    ks[at] = k;
+                    vs[at] = step;
+                    n = n + 1;
+                }
+            } else {
+                var first = 0;
+                var last = 0;
+                if n > 0 {
+                    first = ks[0];
+                    last = ks[n - 1];
+                }
+                expect_query(m, "first_key", 0, n > 0, first);
+                expect_query(m, "last_key", 0, n > 0, last);
+            }
+            testing::expect_equal<i64>(n, m.len());
+        }
+        for 0..n |i| {
+            expect_query(m, "kth_key", i, true, ks[i]);
+            expect_query(m, "kth_value", i, true, vs[i]);
+            expect_get(m, ks[i], true, vs[i]);
+        }
+        m.deinit(var r);
+    }
+}
+
+test "empty ordered_map" {
+    region r(mem::page_backing()) {
+        var m = ordered_map::new<i64, i64>(var r);
+        expect_query(m, "first_key", 0, false, 0);
+        expect_query(m, "last_key", 0, false, 0);
+        expect_query(m, "kth_key", 0, false, 0);
+        expect_query(m, "kth_value", 0, false, 0);
+        expect_query(m, "lower_bound", 0, false, 0);
+        expect_query(m, "upper_bound", 0, false, 0);
+        expect_query(m, "floor", 0, false, 0);
+        expect_query(m, "prev", 0, false, 0);
+        expect_get(m, 0, false, 0);
+        testing::expect(!has_value(m.remove(0)));
+        testing::expect(!m.contains(0));
+        testing::expect_equal<i64>(0, m.count_less(0));
+        testing::expect(m.is_empty());
+    }
+}

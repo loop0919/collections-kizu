@@ -425,6 +425,20 @@ fn (self: Treap<K>) count_less(key: K) -> i64 {
     return count;
 }
 
+fn (self: Treap<K>) count_le(key: K) -> i64 {
+    var t = self.root;
+    var count = 0;
+    while t >= 0 {
+        if self.before(key, self.key(t)) {
+            t = self.left_of(t);
+        } else {
+            count = count + self.size_of(self.left_of(t)) + 1;
+            t = self.right_of(t);
+        }
+    }
+    return count;
+}
+
 fn (self: Treap<K>) need_default_order() -> void {
     if self.less |_| {
         testing::fail("collections: _bytes lookups need the default order");
@@ -473,11 +487,11 @@ fn (self: Treap<K>) count_bytes_below(probe: []u8, cut: i64) -> i64 {
     }
 }
 
-pub fn (self: Treap<K>) count_less_bytes(probe: []u8) -> i64 {
+fn (self: Treap<K>) count_less_bytes(probe: []u8) -> i64 {
     return self.count_bytes_below(probe, 0);
 }
 
-pub fn (self: Treap<K>) count_le_bytes(probe: []u8) -> i64 {
+fn (self: Treap<K>) count_le_bytes(probe: []u8) -> i64 {
     return self.count_bytes_below(probe, 1);
 }
 

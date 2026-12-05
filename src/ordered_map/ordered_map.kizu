@@ -1,0 +1,281 @@
+import collections::internal::dense;
+import collections::internal::treap;
+import std::array;
+import std::mem;
+import std::string;
+
+/// treap による順序つき連想配列。キーは整数、String、`pub` フィールドだけの構造体で、値は型を問わない。
+pub struct OrderedMap<K, V> {
+    tree: treap::Treap<K>,
+    values: array::Array<V>,
+}
+
+/// 既定の順序（`compare::less`）で並ぶ空の連想配列を作る。
+pub fn new<K, V>(var r: mem::Region) -> OrderedMap<K, V> {
+    let t = treap::new<K>(var r, null);
+    let v = array::new<V>(var r);
+    return OrderedMap<K, V> { tree: move t, values: move v };
+}
+
+/// `less(a, b)` が真なら a が前に並ぶ空の連想配列を作る。
+pub fn with_less<K, V>(var r: mem::Region, less: fn(K, K) -> bool) -> OrderedMap<K, V> {
+    let t = treap::new<K>(var r, less);
+    let v = array::new<V>(var r);
+    return OrderedMap<K, V> { tree: move t, values: move v };
+}
+
+fn (var self: OrderedMap<K, V>) add_at(var r: mem::Region, move key: K, move value: V) -> void {
+    let n = self.tree.len();
+    self.tree.insert(var r, move key);
+    dense::add<V>(var self.values, var r, n, move value);
+}
+
+fn (var self: OrderedMap<K, V>) take_at(node: i64) -> V {
+    let n = self.tree.len();
+    self.tree.retire(node);
+    return dense::take<V>(var self.values, node, n);
+}
+
+/// キーに値を結びつけ、前の値を返す。キーがなかったときは null を返す。
+fn (var self: OrderedMap<K, V>) put(var r: mem::Region, move key: K, move value: V) -> ?V {
+    let i = self.tree.find(key);
+    if i < 0 {
+        self.add_at(var r, move key, move value);
+        return null;
+    }
+    self.tree.park(var r, move key);
+    return self.values.replace(i, move value);
+}
+
+/// バイト列から作る String のキーに値を結びつけ、前の値を返す。K が String のときだけ使える。
+/// `with_less` で作った連想配列では `collections: _bytes lookups need the default order` で panic する。
+fn (var self: OrderedMap<K, V>) put_bytes(var r: mem::Region, key: []u8, move value: V) -> ?V {
+    comptime if K == type<string::String> {
+        let i = self.tree.find_bytes(key);
+        if i < 0 {
+            let k = string::from_bytes(var r, key);
+            self.add_at(var r, move k, move value);
+            return null;
+        }
+        return self.values.replace(i, move value);
+    } else {
+        std::meta::unsupported<K>();
+        return null;
+    }
+}
+
+/// 値のコピーを返す。なければ null を返す。V が所有権を持つ型のときはコンパイルエラーになる（`at` を使う）。
+fn (self: OrderedMap<K, V>) get(key: K) -> ?V {
+    comptime if std::meta::is_owner<V>() {
+        std::meta::unsupported<V>();
+        return null;
+    } else {
+        let i = self.tree.find(key);
+        if i < 0 {
+            return null;
+        }
+        return self.values.get(i);
+    }
+}
+
+/// 値を借用で返す。なければ null を返す。
+fn (self: OrderedMap<K, V>) at(key: K) -> ?&V {
+    let i = self.tree.find(key);
+    if i < 0 {
+        return null;
+    }
+    return self.values.at(i);
+}
+
+/// 値を書き換え可能な借用で返す。なければ null を返す。
+fn (var self: OrderedMap<K, V>) at_mut(key: K) -> ?&var V {
+    let i = self.tree.find(key);
+    if i < 0 {
+        return null;
+    }
+    return self.values.at_mut(i);
+}
+
+fn (var self: OrderedMap<K, V>) claim(var r: mem::Region, move key: K, move default: V) -> i64 {
+    let i = self.tree.find(key);
+    if i < 0 {
+        let n = self.tree.len();
+        self.add_at(var r, move key, move default);
+        return -n - 1;
+    }
+    self.tree.park(var r, move key);
+    dense::park<V>(var self.values, var r, move default);
+    return i;
+}
+
+fn (var self: OrderedMap<K, V>) claim_bytes(var r: mem::Region, key: []u8, move default: V) -> i64 {
+    comptime if K == type<string::String> {
+        let i = self.tree.find_bytes(key);
+        if i < 0 {
+            let n = self.tree.len();
+            let k = string::from_bytes(var r, key);
+            self.add_at(var r, move k, move default);
+            return -n - 1;
+        }
+        dense::park<V>(var self.values, var r, move default);
+        return i;
+    } else {
+        std::meta::unsupported<K>();
+        return 0;
+    }
+}
+
+/// 値を書き換え可能な借用で返す。キーがなければ `default` で入れる。null は返さない。
+/// 使わなかった key と default は預かる。
+fn (var self: OrderedMap<K, V>) at_mut_or_put(var r: mem::Region, move key: K, move default: V) -> ?&var V {
+    var i = self.claim(var r, move key, move default);
+    if i < 0 {
+        i = -i - 1;
+    }
+    return self.values.at_mut(i);
+}
+
+/// `at_mut_or_put` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
+fn (var self: OrderedMap<K, V>) at_mut_or_put_bytes(var r: mem::Region, key: []u8, move default: V) -> ?&var V {
+    var i = self.claim_bytes(var r, key, move default);
+    if i < 0 {
+        i = -i - 1;
+    }
+    return self.values.at_mut(i);
+}
+
+/// キーがなければ `default` で入れて真を返す。あれば key と default を預かって偽を返す。値のあとの操作に `r` が要るときはこちらを使う。
+fn (var self: OrderedMap<K, V>) put_if_absent(var r: mem::Region, move key: K, move default: V) -> bool {
+    return self.claim(var r, move key, move default) < 0;
+}
+
+/// `put_if_absent` のバイト列版。キーが新しいときだけ String を作る。K が String のときだけ使える。
+fn (var self: OrderedMap<K, V>) put_if_absent_bytes(var r: mem::Region, key: []u8, move default: V) -> bool {
+    return self.claim_bytes(var r, key, move default) < 0;
+}
+
+/// キーが入っているかどうかを返す。
+fn (self: OrderedMap<K, V>) contains(key: K) -> bool {
+    return self.tree.find(key) >= 0;
+}
+
+/// キーと値を取り除き、値を返す。なければ null を返す。
+fn (var self: OrderedMap<K, V>) remove(key: K) -> ?V {
+    let i = self.tree.find(key);
+    if i < 0 {
+        return null;
+    }
+    return self.take_at(i);
+}
+
+/// `get` のバイト列版。K が String のときだけ使える。
+fn (self: OrderedMap<K, V>) get_bytes(key: []u8) -> ?V {
+    comptime if std::meta::is_owner<V>() {
+        std::meta::unsupported<V>();
+        return null;
+    } else {
+        let i = self.tree.find_bytes(key);
+        if i < 0 {
+            return null;
+        }
+        return self.values.get(i);
+    }
+}
+
+/// `at` のバイト列版。K が String のときだけ使える。
+fn (self: OrderedMap<K, V>) at_bytes(key: []u8) -> ?&V {
+    let i = self.tree.find_bytes(key);
+    if i < 0 {
+        return null;
+    }
+    return self.values.at(i);
+}
+
+/// `at_mut` のバイト列版。K が String のときだけ使える。
+fn (var self: OrderedMap<K, V>) at_mut_bytes(key: []u8) -> ?&var V {
+    let i = self.tree.find_bytes(key);
+    if i < 0 {
+        return null;
+    }
+    return self.values.at_mut(i);
+}
+
+/// `contains` のバイト列版。K が String のときだけ使える。
+fn (self: OrderedMap<K, V>) contains_bytes(key: []u8) -> bool {
+    return self.tree.find_bytes(key) >= 0;
+}
+
+/// `remove` のバイト列版。K が String のときだけ使える。
+fn (var self: OrderedMap<K, V>) remove_bytes(key: []u8) -> ?V {
+    let i = self.tree.find_bytes(key);
+    if i < 0 {
+        return null;
+    }
+    return self.take_at(i);
+}
+
+/// key 以上で最初のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMap<K, V>) lower_bound(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.lower_bound(key));
+}
+
+/// key より大きい最初のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMap<K, V>) upper_bound(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.upper_bound(key));
+}
+
+/// key 以下で最後のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMap<K, V>) floor(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.floor(key));
+}
+
+/// key より小さい最後のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMap<K, V>) prev(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.prev(key));
+}
+
+/// 最初のキーを借用で返す。空なら null を返す。
+fn (self: OrderedMap<K, V>) first_key() -> ?&K {
+    return self.tree.key_at(self.tree.first());
+}
+
+/// 最後のキーを借用で返す。空なら null を返す。
+fn (self: OrderedMap<K, V>) last_key() -> ?&K {
+    return self.tree.key_at(self.tree.last());
+}
+
+/// 0 始まりで k 番目のキーを借用で返す。範囲外なら null を返す。
+fn (self: OrderedMap<K, V>) kth_key(k: i64) -> ?&K {
+    return self.tree.key_at(self.tree.kth(k));
+}
+
+/// 0 始まりで k 番目のキーの値を借用で返す。範囲外なら null を返す。
+fn (self: OrderedMap<K, V>) kth_value(k: i64) -> ?&V {
+    let i = self.tree.kth(k);
+    if i < 0 {
+        return null;
+    }
+    return self.values.at(i);
+}
+
+/// key より小さいキーの数を返す。
+fn (self: OrderedMap<K, V>) count_less(key: K) -> i64 {
+    return self.tree.count_less(key);
+}
+
+/// 入っているキーの数を返す。
+fn (self: OrderedMap<K, V>) len() -> i64 {
+    return self.tree.len();
+}
+
+/// 空かどうかを返す。
+fn (self: OrderedMap<K, V>) is_empty() -> bool {
+    return self.tree.len() == 0;
+}
+
+/// 連想配列を閉じ、残ったキーと値と預かったものを解放する。
+fn (move self: OrderedMap<K, V>) deinit(var r: mem::Region) -> void {
+    self.tree.deinit(var r);
+    let alloc = mem::region_allocator(var r);
+    self.values.deinit(alloc);
+}

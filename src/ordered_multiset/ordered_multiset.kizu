@@ -1,0 +1,139 @@
+import collections::internal::treap;
+import std::mem;
+
+/// treap による順序つき多重集合（重複あり）。キーは整数、String、`pub` フィールドだけの構造体である。
+pub struct OrderedMultiset<K> {
+    tree: treap::Treap<K>,
+}
+
+/// 既定の順序（`compare::less`）で並ぶ空の多重集合を作る。
+pub fn new<K>(var r: mem::Region) -> OrderedMultiset<K> {
+    let t = treap::new<K>(var r, null);
+    return OrderedMultiset<K> { tree: move t };
+}
+
+/// `less(a, b)` が真なら a が前に並ぶ空の多重集合を作る。
+pub fn with_less<K>(var r: mem::Region, less: fn(K, K) -> bool) -> OrderedMultiset<K> {
+    let t = treap::new<K>(var r, less);
+    return OrderedMultiset<K> { tree: move t };
+}
+
+fn (var self: OrderedMultiset<K>) take(node: i64) -> ?K {
+    if node < 0 {
+        return null;
+    }
+    return self.tree.remove(node);
+}
+
+/// キーを入れる。同じキーがあっても別に数える。
+fn (var self: OrderedMultiset<K>) insert(var r: mem::Region, move key: K) -> void {
+    self.tree.insert(var r, move key);
+}
+
+/// キーの個数を返す。
+fn (self: OrderedMultiset<K>) count(key: K) -> i64 {
+    return self.tree.count_le(key) - self.tree.count_less(key);
+}
+
+/// `count` のバイト列版。K が String のときだけ使える。
+/// `with_less` で作った多重集合では `collections: _bytes lookups need the default order` で panic する。
+fn (self: OrderedMultiset<K>) count_bytes(key: []u8) -> i64 {
+    return self.tree.count_le_bytes(key) - self.tree.count_less_bytes(key);
+}
+
+/// キーを 1 つ取り除いて返す。なければ null を返す。
+fn (var self: OrderedMultiset<K>) remove_one(key: K) -> ?K {
+    return self.take(self.tree.find(key));
+}
+
+/// `remove_one` のバイト列版。使える条件は `count_bytes` と同じである。
+fn (var self: OrderedMultiset<K>) remove_one_bytes(key: []u8) -> ?K {
+    return self.take(self.tree.find_bytes(key));
+}
+
+/// キーをすべて取り除き、消した個数を返す。消したキーは預かる。
+fn (var self: OrderedMultiset<K>) remove_all(key: K) -> i64 {
+    var removed = 0;
+    var node = self.tree.find(key);
+    while node >= 0 {
+        self.tree.retire(node);
+        removed = removed + 1;
+        node = self.tree.find(key);
+    }
+    return removed;
+}
+
+/// キーが入っているかどうかを返す。
+fn (self: OrderedMultiset<K>) contains(key: K) -> bool {
+    return self.tree.find(key) >= 0;
+}
+
+/// バイト列と等しい String のキーが入っているかどうかを返す。使える条件は `count_bytes` と同じである。
+fn (self: OrderedMultiset<K>) contains_bytes(key: []u8) -> bool {
+    return self.tree.find_bytes(key) >= 0;
+}
+
+/// key 以上で最初のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMultiset<K>) lower_bound(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.lower_bound(key));
+}
+
+/// key より大きい最初のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMultiset<K>) upper_bound(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.upper_bound(key));
+}
+
+/// key 以下で最後のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMultiset<K>) floor(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.floor(key));
+}
+
+/// key より小さい最後のキーを借用で返す。なければ null を返す。
+fn (self: OrderedMultiset<K>) prev(key: K) -> ?&K {
+    return self.tree.key_at(self.tree.prev(key));
+}
+
+/// 最初のキーを借用で返す。空なら null を返す。
+fn (self: OrderedMultiset<K>) first() -> ?&K {
+    return self.tree.key_at(self.tree.first());
+}
+
+/// 最後のキーを借用で返す。空なら null を返す。
+fn (self: OrderedMultiset<K>) last() -> ?&K {
+    return self.tree.key_at(self.tree.last());
+}
+
+/// 最初のキーを取り出す。空なら null を返す。
+fn (var self: OrderedMultiset<K>) pop_first() -> ?K {
+    return self.take(self.tree.first());
+}
+
+/// 最後のキーを取り出す。空なら null を返す。
+fn (var self: OrderedMultiset<K>) pop_last() -> ?K {
+    return self.take(self.tree.last());
+}
+
+/// 重複も数えて 0 始まりで k 番目のキーを借用で返す。範囲外なら null を返す。
+fn (self: OrderedMultiset<K>) kth(k: i64) -> ?&K {
+    return self.tree.key_at(self.tree.kth(k));
+}
+
+/// key より小さいキーの数を、重複も数えて返す。
+fn (self: OrderedMultiset<K>) count_less(key: K) -> i64 {
+    return self.tree.count_less(key);
+}
+
+/// 入っているキーの数を、重複も数えて返す。
+fn (self: OrderedMultiset<K>) len() -> i64 {
+    return self.tree.len();
+}
+
+/// 空かどうかを返す。
+fn (self: OrderedMultiset<K>) is_empty() -> bool {
+    return self.tree.len() == 0;
+}
+
+/// 多重集合を閉じ、残ったキーと預かったキーを解放する。
+fn (move self: OrderedMultiset<K>) deinit(var r: mem::Region) -> void {
+    self.tree.deinit(var r);
+}
